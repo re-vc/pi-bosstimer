@@ -196,3 +196,92 @@ test('fmt', () => {
   assert.equal(P.fmt(59.2), '1:00');
   assert.equal(P.fmt(-3), '0:00');
 });
+
+// ---------------------------------------------------------------- kill log + CSV
+
+test('kill log: every kill, a quick manual correction replaces the line, a quick reset removes it', () => {
+  const s = P.emptyState();
+  P.kill(s, 1, 4136, T0, 'auto');
+  P.action(s, 2, 4137, 'kill', T0);
+  P.action(s, 2, 4137, 'ago:3', T0 + 5000);           // "oh, it was 3 min ago": same line
+  assert.equal(s.log.length, 2);
+  assert.equal(s.log[1].at, T0 + 5000 - 180_000);
+  P.action(s, 3, 4138, 'kill', T0);
+  P.action(s, 3, 4138, 'reset', T0 + 2000);            // misclick
+  assert.equal(s.log.length, 2);
+  P.action(s, 2, 4137, 'kill', T0 + 700_000);          // much later: a new kill, a new line
+  assert.equal(s.log.length, 3);
+  P.action(s, 2, 4137, 'reset', T0 + 900_000);         // late reset: history stays
+  assert.equal(s.log.length, 3);
+  P.resetAll(s);
+  assert.equal(s.log.length, 3, 'reset all clears the timers, not the history');
+});
+
+test('kill log: an auto kill is never replaced by a manual click', () => {
+  const s = P.emptyState();
+  P.kill(s, 1, 4136, T0, 'auto');
+  P.action(s, 1, 4136, 'kill', T0 + 1000);
+  assert.equal(s.log.length, 2);
+});
+
+test('kill log: capped', () => {
+  const s = P.emptyState();
+  for (let i = 0; i < P.LOG_MAX + 10; i++) P.kill(s, 1, 4136, T0 + i * 1000, 'auto');
+  assert.equal(s.log.length, P.LOG_MAX);
+  assert.equal(s.log[0].at, T0 + 10_000);
+});
+
+test('csv: separator follows the decimal mark, cells quoted only when needed, BOM + CRLF', () => {
+  assert.equal(P.csvSep('de-DE'), ';');
+  assert.equal(P.csvSep('en-US'), ',');
+  assert.equal(P.csvCell('a;b', ';'), '"a;b"');
+  assert.equal(P.csvCell('say "hi"', ','), '"say ""hi"""');
+  assert.equal(P.csvCell('Wüste', ','), 'Wüste');
+  const t = P.toCsv([['a', 'b'], [1, null]], ';');
+  assert.equal(t, '﻿a;b\r\n1;\r\n');
+});
+
+test('csv: dates in local time as YYYY-MM-DD HH:MM:SS', () => {
+  const d = new Date(2026, 11, 6, 9, 5, 3).getTime();
+  assert.equal(P.fmtDate(d), '2026-12-06 09:05:03');
+  assert.equal(P.fmtDate(undefined), '');
+});
+
+test('csv: timers table has a line for each channel and boss', () => {
+  const s = P.emptyState();
+  P.kill(s, 2, 4137, T0, 'auto');
+  P.seenAlive(s, 1, 4136, T0);
+  P.missed(s, 25, 4138, T0);
+  const rows = P.timersRows(s, T0 + 60_000);
+  assert.equal(rows.length, 1 + 27);
+  assert.deepEqual(rows[0], ['Channel', 'Boss', 'Status', 'Back in (s)', 'Back at', 'Killed at', 'How we know', 'Seen alive at']);
+  const naga2 = rows.find(r => r[0] === 'CH2' && r[1] === 'Brutale uralte Naga');
+  assert.equal(naga2[2], 'Down');
+  assert.equal(naga2[3], 540);
+  assert.equal(naga2[4], P.fmtDate(T0 + 600_000));
+  assert.equal(naga2[5], P.fmtDate(T0));
+  assert.equal(naga2[6], 'Seen dying');
+  const w1 = rows.find(r => r[0] === 'CH1' && r[1] === 'Wüstenkreatur');
+  assert.deepEqual(w1.slice(2), ['Up', '', '', '', 'Seen alive', P.fmtDate(T0)]);
+  const a25 = rows.find(r => r[0] === 'PvP' && r[1] === 'Schatten des Anubis');
+  assert.match(a25[2], /at the latest/);
+  assert.equal(a25[5], '', 'kill time unknown');
+  assert.equal(a25[6], 'Missing at its spot');
+  assert.equal(rows.find(r => r[0] === 'CH8')[2], 'Unknown');
+});
+
+test('csv: kill log newest first, file names with the time', () => {
+  const s = P.emptyState();
+  P.kill(s, 1, 4136, T0, 'auto');
+  P.kill(s, 25, 4138, T0 + 1000, 'manual');
+  const rows = P.logRows(s);
+  assert.deepEqual(rows[0], ['Killed at', 'Channel', 'Boss', 'How we know', 'Back at']);
+  assert.equal(rows[1][1], 'PvP');
+  assert.equal(rows[1][3], 'Entered by hand');
+  assert.equal(rows[2][2], 'Wüstenkreatur');
+  const now = new Date(2026, 11, 6, 23, 41).getTime();
+  const f = P.exportCsv(s, 'log', now, 'de-DE');
+  assert.equal(f.name, 'pi-boss-kill-log_2026-12-06_2341.csv');
+  assert.ok(f.text.startsWith('﻿Killed at;Channel;Boss;How we know;Back at\r\n'));
+  assert.equal(P.exportCsv(s, 'timers', now, 'en-US').name, 'pi-boss-timers_2026-12-06_2341.csv');
+});

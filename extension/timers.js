@@ -31,8 +31,13 @@
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const half = v => Math.round(v * 2) / 2;
 
+  // the kill log keeps this many kills (newest last)
+  const LOG_MAX = 2000;
+  // a manual kill or reset this soon after a manual kill of the same cell corrects it (no second log line)
+  const FIX_MS = 60000;
+
   function emptyState() {
-    return { v: 1, cells: {}, spots: {}, viewRange: 0, settings: { ...DEFAULTS } };
+    return { v: 1, cells: {}, spots: {}, viewRange: 0, log: [], settings: { ...DEFAULTS } };
   }
 
   // a state from storage, filled up to the current shape
@@ -44,6 +49,7 @@
       cells: s.cells && typeof s.cells === 'object' ? s.cells : {},
       spots: s.spots && typeof s.spots === 'object' ? s.spots : {},
       viewRange: Number.isFinite(s.viewRange) ? s.viewRange : 0,
+      log: Array.isArray(s.log) ? s.log : [],
       settings: { ...DEFAULTS, ...(s.settings || {}) },
     };
   }
@@ -52,10 +58,26 @@
 
   // ---------------------------------------------------------------- changes (they change state, return true if anything changed)
 
-  // killed at t (auto: seen dying; manual: a button)
-  function kill(state, ch, vnum, t, src = 'manual') {
+  // killed at t (auto: seen dying; manual: a button). now = when it was entered (a "killed 5 min ago" has t < now).
+  // Every kill goes into the kill log; a manual kill right after a manual kill of the same cell replaces that line.
+  function kill(state, ch, vnum, t, src = 'manual', now = t) {
     state.cells[key(ch, vnum)] = { st: 'down', at: t, src };
+    const log = state.log || (state.log = []);
+    const i = recentManual(log, ch, vnum, now);
+    const line = { at: t, ch, vnum, src, set: now };
+    if (src === 'manual' && i >= 0) log[i] = line; else log.push(line);
+    if (log.length > LOG_MAX) log.splice(0, log.length - LOG_MAX);
     return true;
+  }
+
+  // the index of the last log line of this cell if it was a manual kill entered less than FIX_MS ago, else -1
+  function recentManual(log, ch, vnum, now) {
+    for (let i = log.length - 1; i >= 0; i--) {
+      const l = log[i];
+      if (l.ch !== ch || l.vnum !== vnum) continue;
+      return l.src === 'manual' && now - (l.set ?? l.at) < FIX_MS ? i : -1;
+    }
+    return -1;
   }
 
   // seen alive at t
@@ -78,10 +100,13 @@
     return true;
   }
 
-  function reset(state, ch, vnum) {
+  // back to unknown; a manual kill entered less than a minute ago leaves the log too (a misclick)
+  function reset(state, ch, vnum, now = Date.now()) {
     const k = key(ch, vnum);
     if (!state.cells[k]) return false;
     delete state.cells[k];
+    const i = recentManual(state.log || [], ch, vnum, now);
+    if (i >= 0) state.log.splice(i, 1);
     return true;
   }
 
@@ -93,10 +118,10 @@
 
   // a button: 'kill' (now), 'ago:<min>', 'reset'
   function action(state, ch, vnum, act, t) {
-    if (act === 'kill') return kill(state, ch, vnum, t, 'manual');
-    if (act === 'reset') return reset(state, ch, vnum);
+    if (act === 'kill') return kill(state, ch, vnum, t, 'manual', t);
+    if (act === 'reset') return reset(state, ch, vnum, t);
     const m = /^ago:(\d+(?:\.\d+)?)$/.exec(act || '');
-    if (m) return kill(state, ch, vnum, t - Number(m[1]) * 60000, 'manual');
+    if (m) return kill(state, ch, vnum, t - Number(m[1]) * 60000, 'manual', t);
     return false;
   }
 
@@ -118,6 +143,77 @@
     s = Math.max(0, Math.ceil(s));
     const m = Math.floor(s / 60), r = s % 60;
     return `${m}:${String(r).padStart(2, '0')}`;
+  }
+
+  // ---------------------------------------------------------------- CSV export (Excel, Google Sheets)
+
+  // dates as "2026-12-06 23:41:05" in local time: Excel and Sheets read that as a date + time in every language
+  const pad = n => String(n).padStart(2, '0');
+  function fmtDate(ms) {
+    if (!Number.isFinite(ms)) return '';
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+  // for file names: 2026-12-06_2341
+  const fileStamp = ms => fmtDate(ms).slice(0, 16).replace(' ', '_').replace(':', '');
+
+  // the column separator Excel expects: ';' where the decimal mark is a comma (German and most of Europe), else ','
+  // (Google Sheets detects either)
+  function csvSep(locale) {
+    try { return (1.5).toLocaleString(locale).includes(',') ? ';' : ','; } catch { return ','; }
+  }
+
+  function csvCell(v, sep) {
+    const s = v == null ? '' : String(v);
+    return s.includes(sep) || /["\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+  // UTF-8 with BOM (Excel shows ü only with it), CRLF line ends
+  function toCsv(rows, sep) {
+    return '﻿' + rows.map(r => r.map(c => csvCell(c, sep)).join(sep)).join('\r\n') + '\r\n';
+  }
+
+  const bossName = vnum => BOSSES.find(b => b.vnum === vnum)?.name ?? String(vnum);
+  const HOW = { auto: 'Seen dying', manual: 'Entered by hand', missed: 'Missing at its spot' };
+
+  // the timers right now: one line per channel and boss
+  function timersRows(state, now) {
+    const rows = [['Channel', 'Boss', 'Status', 'Back in (s)', 'Back at', 'Killed at', 'How we know', 'Seen alive at']];
+    const rs = respawnMs(state);
+    for (const ch of CHANNELS) {
+      for (const b of BOSSES) {
+        const c = state.cells[key(ch, b.vnum)], v = cellView(state, ch, b.vnum, now);
+        const back = c && c.st !== 'up' ? c.at + rs : null;
+        const status = {
+          unknown: 'Unknown', up: 'Up', due: 'Up (timer ran out)', count: 'Down', bound: 'Down (back by "Back at" at the latest)',
+        }[v.kind];
+        rows.push([
+          chLabel(ch), b.name, status,
+          v.kind === 'count' || v.kind === 'bound' ? v.left : '',
+          back != null ? fmtDate(back) : '',
+          c && c.st === 'down' ? fmtDate(c.at) : '',
+          c ? (c.st === 'up' ? 'Seen alive' : HOW[c.st === 'missed' ? 'missed' : c.src] || '') : '',
+          c && c.st === 'up' ? fmtDate(c.at) : '',
+        ]);
+      }
+    }
+    return rows;
+  }
+
+  // every kill in the log, newest first
+  function logRows(state) {
+    const rs = respawnMs(state);
+    const rows = [['Killed at', 'Channel', 'Boss', 'How we know', 'Back at']];
+    for (const l of [...(state.log || [])].sort((a, b) => b.at - a.at)) {
+      rows.push([fmtDate(l.at), chLabel(l.ch), bossName(l.vnum), HOW[l.src] || l.src, fmtDate(l.at + rs)]);
+    }
+    return rows;
+  }
+
+  // { name, text } of a CSV file: what = 'timers' | 'log'
+  function exportCsv(state, what, now, locale) {
+    const sep = csvSep(locale);
+    const rows = what === 'log' ? logRows(state) : timersRows(state, now);
+    return { name: `pi-boss-${what === 'log' ? 'kill-log' : 'timers'}_${fileStamp(now)}.csv`, text: toCsv(rows, sep) };
   }
 
   // ---------------------------------------------------------------- reading the game (one tracker per game tab)
@@ -199,6 +295,7 @@
     MAP, BOSSES, VNUMS, PVP, CHANNELS, DEFAULTS, ARRIVE_GRACE_MS, DUE_GRACE_MS, VIEW_SHARE, MIN_RANGE,
     chLabel, key, isBossMap, emptyState, normalize, kill, seenAlive, missed, reset, resetAll, action,
     cellView, fmt, createTracker, learnSpot,
+    LOG_MAX, FIX_MS, fmtDate, csvSep, csvCell, toCsv, timersRows, logRows, exportCsv,
   };
   root.PBT = Object.assign(root.PBT || {}, api);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

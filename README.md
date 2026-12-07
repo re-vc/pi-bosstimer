@@ -6,6 +6,7 @@ Respawn timers for the three field bosses of **Sand des Leidens** in [Project Id
 - **Hop scan**: stand where you see the bosses and switch channels (20 s cooldown, the panel counts it down). Each channel fills in as you arrive: UP if the boss is there, "≤9:57" (back in at most that long) if it's missing at its spot.
 - **Buttons** for everything else: click a cell = killed now; right-click = killed 1/2/3/5/8 min ago, or reset.
 - A small panel on the game page (drag it by its title, fold it with –) and the same grid in the toolbar popup.
+- **Export ▾** saves a `.csv` for Excel or Google Sheets: the timers right now (one line per channel and boss), or the kill log (every kill, newest first; the last 2000). Dates are local time like `2026-12-06 23:41:05`, so both read them as dates. The separator is `;` when your browser language writes decimals with a comma (German Excel expects that), else `,`. A kill entered by hand and corrected or reset within a minute doesn't stay in the log; "Reset all" clears the timers but keeps the log.
 
 It only reads what the game page already shows; it never sends anything to the game or presses anything.
 

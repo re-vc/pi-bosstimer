@@ -25,8 +25,9 @@
     padding: 4px; display: flex; flex-direction: column; gap: 2px; box-shadow: 0 4px 14px #000a; }
   .pbt .menu .t { color: #a59a82; font-size: 11px; padding: 2px 4px; white-space: nowrap; }
   .pbt button { font: inherit; color: #e8e2d4; background: #3a342c; border: 1px solid #5a5040; border-radius: 4px;
-    padding: 2px 8px; cursor: pointer; text-align: left; }
+    padding: 2px 8px; cursor: pointer; text-align: left; white-space: nowrap; }
   .pbt button:hover { background: #4a4238; }
+  .pbt .foot .btns { display: flex; gap: 4px; }
   .pbt .foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 4px; color: #8a806e; font-size: 11px; }
   `;
 
@@ -61,7 +62,13 @@
 
     const foot = document.createElement('div');
     foot.className = 'foot';
-    const hint = Object.assign(document.createElement('span'), { textContent: 'click = killed now · right-click = more' });
+    const hint = Object.assign(document.createElement('span'), { textContent: 'click = killed · right-click = more' });
+    const exportBt = Object.assign(document.createElement('button'), { textContent: 'Export ▾', title: 'Save as .csv for Excel / Google Sheets' });
+    exportBt.addEventListener('click', e => {
+      e.stopPropagation();
+      if (menu?.dataset.kind === 'export') { closeMenu(); return; }
+      openExportMenu();
+    });
     const resetAll = Object.assign(document.createElement('button'), { textContent: 'Reset all' });
     let armed = 0;
     resetAll.addEventListener('click', e => {
@@ -71,7 +78,9 @@
       resetAll.textContent = 'Sure?';
       setTimeout(() => { if (armed && Date.now() - armed >= 3000) { armed = 0; resetAll.textContent = 'Reset all'; } }, 3100);
     });
-    foot.append(hint, resetAll);
+    const btns = Object.assign(document.createElement('span'), { className: 'btns' });
+    btns.append(exportBt, resetAll);
+    foot.append(hint, btns);
     wrap.appendChild(foot);
     container.appendChild(wrap);
 
@@ -98,8 +107,41 @@
     }
     wrap.addEventListener('click', closeMenu);
 
+    // Export ▾: the timers right now, or the whole kill log, as a .csv download
+    function openExportMenu() {
+      closeMenu();
+      menu = document.createElement('div');
+      menu.className = 'menu';
+      menu.dataset.kind = 'export';
+      menu.appendChild(Object.assign(document.createElement('div'), { className: 't', textContent: 'Save as .csv' }));
+      const item = (label, what) => {
+        const bt = Object.assign(document.createElement('button'), { textContent: label });
+        bt.addEventListener('click', e => { e.stopPropagation(); closeMenu(); download(what); });
+        menu.appendChild(bt);
+      };
+      item('Timers right now', 'timers');
+      item(`Kill log (${(lastState?.log || []).length} kills)`, 'log');
+      wrap.appendChild(menu);
+      const r = exportBt.getBoundingClientRect(), w = wrap.getBoundingClientRect();
+      menu.style.left = Math.max(0, Math.min(r.left - w.left, w.width - menu.offsetWidth)) + 'px';
+      menu.style.top = (r.top - w.top - menu.offsetHeight - 2) + 'px';
+    }
+
+    function download(what) {
+      if (!lastState) return;
+      const f = P.exportCsv(lastState, what, Date.now(), navigator.language);
+      const url = URL.createObjectURL(new Blob([f.text], { type: 'text/csv;charset=utf-8' }));
+      const a = Object.assign(document.createElement('a'), { href: url, download: f.name, style: 'display:none' });
+      wrap.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+
+    let lastState = null;
     // draw the current state (called every second and after every change)
     function update(state, now, curCh) {
+      lastState = state;
       for (const ch of P.CHANNELS) rows.get(ch).classList.toggle('cur', ch === curCh);
       for (const ch of P.CHANNELS) {
         for (const b of P.BOSSES) {
