@@ -43,9 +43,11 @@ if (!/^\d+\.\d+\.\d+$/.test(next)) { console.error(`Bad version: ${next}`); proc
 
 console.log(`Release v${next} (was v${cur})`);
 run('node', ['--test', 'tests']);
-mf.version = next;
-fs.writeFileSync(mfPath, JSON.stringify(mf, null, 2) + '\n');
-run('git', ['commit', '-q', '-am', `Release v${next}`]);
+if (next !== cur) {
+  mf.version = next;
+  fs.writeFileSync(mfPath, JSON.stringify(mf, null, 2) + '\n');
+  run('git', ['commit', '-q', '-am', `Release v${next}`]);
+}
 run('git', ['tag', `v${next}`]);
 run('git', ['push', '-q', 'origin', 'main', '--tags']);
 const file = zip(next);
