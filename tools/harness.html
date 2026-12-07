@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PBT harness</title>
+<style>
+  body { background: #0e1a12; color: #ddd; font: 13px system-ui, sans-serif; margin: 16px; }
+  button { margin: 2px; }
+  pre { background: #000a; padding: 8px; max-width: 600px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h3>PI Boss Timer: harness (fake game + fake chrome.storage, real extension scripts)</h3>
+<div>
+  Channel: <span id="ch"></span>
+  <button data-a="hop">Hop to next channel</button>
+  <button data-a="away">Leave the map</button>
+  <button data-a="back">Back on the map</button>
+</div>
+<div id="bosses"></div>
+<pre id="log"></pre>
+<script>
+// ---- fake chrome.storage.local (in memory, onChanged like the real one)
+(() => {
+  const data = {}, listeners = [];
+  const clone = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+  window.chrome = {
+    storage: {
+      local: {
+        get(keys, cb) { const out = {}; for (const k of [].concat(keys)) if (k in data) out[k] = clone(data[k]); setTimeout(() => cb(out)); },
+        set(obj, cb) {
+          const changes = {};
+          for (const [k, v] of Object.entries(obj)) { changes[k] = { oldValue: clone(data[k]), newValue: clone(v) }; data[k] = clone(v); }
+          setTimeout(() => { cb && cb(); listeners.forEach(f => f(changes, 'local')); });
+        },
+      },
+      onChanged: { addListener(f) { listeners.push(f); } },
+    },
+  };
+  window.__store = data;
+})();
+
+// ---- fake game: the player stands at (100, 100); bosses near it
+const CHS = [1, 2, 3, 4, 5, 6, 7, 8, 25];
+const player = { x: 100, y: 100, kind: 'pc' };
+const mob = (vnum, x, y) => ({ kind: 'mob', vnum, x, y, hp: 5000, maxHp: 5000, dead: false });
+// per channel: which bosses are alive there (true) / gone (false)
+const world = Object.fromEntries(CHS.map(c => [c, { 4136: true, 4137: c % 2 === 1, 4138: true }]));
+const pos = { 4136: [112, 100], 4137: [100, 118], 4138: [90, 92] };
+window.game = { mapName: 'plechito_desert_map_01', channel: 1, loading: false, player, entities: [], net: { ws: null } };
+function build() {
+  const g = window.game, w = world[g.channel];
+  g.entities = [player, mob(101, 130, 100), mob(102, 70, 70)];   // two normal mobs, the farthest ~42 m
+  for (const v of [4136, 4137, 4138]) if (w[v]) g.entities.push(mob(v, ...pos[v]));
+  render();
+}
+function render() {
+  document.getElementById('ch').textContent = game.channel === 25 ? 'PvP' : 'CH' + game.channel;
+  const box = document.getElementById('bosses');
+  box.innerHTML = '';
+  for (const e of game.entities.filter(e => [4136, 4137, 4138].includes(e.vnum))) {
+    const b = document.createElement('button');
+    b.textContent = `kill ${e.vnum}${e.dead ? ' (dead)' : ''}`;
+    b.onclick = () => {
+      e.hp = 0; e.dead = true; render();
+      // the corpse goes after 3 s; the boss stays down on this channel
+      setTimeout(() => { world[game.channel][e.vnum] = false; game.entities = game.entities.filter(x => x !== e); render(); }, 3000);
+    };
+    box.appendChild(b);
+  }
+}
+document.body.addEventListener('click', ev => {
+  const a = ev.target.dataset?.a;
+  if (a === 'hop') {
+    game.loading = true; game.entities = [player];
+    setTimeout(() => { game.channel = CHS[(CHS.indexOf(game.channel) + 1) % CHS.length]; game.loading = false; build(); }, 600);
+  }
+  if (a === 'away') { game.mapName = 'metin2_map_a1'; game.entities = [player]; render(); }
+  if (a === 'back') { game.mapName = 'plechito_desert_map_01'; build(); }
+});
+build();
+setInterval(() => { document.getElementById('log').textContent = JSON.stringify(window.__store.pbt || {}, null, 1); }, 1000);
+</script>
+<script src="../extension/watch.js"></script>
+<script src="../extension/timers.js"></script>
+<script src="../extension/grid.js"></script>
+<script src="../extension/overlay.js"></script>
+</body>
+</html>

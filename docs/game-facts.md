@@ -1,0 +1,35 @@
+# Project Idle: client facts for the boss timer
+
+Read from the game's own client code (projectidle.eu, 2026-12-06, logged out). The client is plain, commented ES modules under `https://projectidle.eu/js/` (comments partly German). Worth re-checking when something stops working: they deploy often.
+
+## The map and the bosses
+- Map key `plechito_desert_map_01` = **Sand des Leidens** (level 88-97 area, family "Wüstenvolk").
+- Field bosses ("Feldbosse") on it, from `js/game/plechimobs.js` (vnum: code name, rank, level, de / en name):
+  - **4136** `plechi_desert_boss1`, BOSS, Lv 92: Wüstenkreatur / Desert Creature
+  - **4137** `plechi_desert_boss2`, BOSS, Lv 94: Brutale uralte Naga / Brutal Ancient Naga
+  - **4138** `plechi_desert_boss3`, BOSS, Lv 97: Schatten des Anubis / Shade of Anubis
+- Not these: 4135 "Kreatur des Anubis" (a normal S_KNIGHT mob), 4157 "Anubis" (dungeon boss in the Pyramide des Anubis).
+- Respawn: the in-game wiki says "Wiederkehr: 10 Min." for field bosses (`js/game/wiki.js respawnText`, data from the server's 'wiki' message, `w.respawn[map][vnum]` in seconds).
+
+## Channels (`js/game/channels.js`)
+- A map can exist several times ("channels"); each copy has its own monsters. Chat, groups, guilds, auction are one world.
+- `game.channel`: 1..8 (`CH_MAX = 8`), **25 = PvP** (`CH_PVP`), 99 = GLOBAL (`CH_SHARED`: dungeons, Kolosseum, the first map of each empire), 0 = none.
+- Map key per channel: `name` for channel 1, `name#cN` for channel N (`name#c1` = exactly channel 1).
+- Set in `js/main.js` on 'enter': `game.channel = m.ch || 0`.
+- Channel hop cooldown: the client default `hop: 60` s, but Mew sees **20 s** live (server setting). You land on the same spot.
+
+## What the page knows (`window.game`, `js/game/game.js`, `js/game/remote.js`)
+- `window.game` is global (`main.js`: `window.game = game`), created after login (`loadWorld`).
+- `game.mapName` (base map name), `game.channel`, `game.loading` (true while a map loads), `game.player` (`x`, `y` in metres).
+- `game.entities[]`: the player + everything in view. Each: `kind` ('pc', 'mob', 'item', ...), `vid`, `vnum` (monster id), `x`, `y`, `hp`, `maxHp`, `dead` (server state `st === 4`), `removed`.
+- Snapshots (`'s'` message, `onSnapshot`): `a` = entities coming into view, `m` = moves/updates, `d` = vids leaving view. Only what's near the player: **other channels and far parts of the map are invisible to the client.**
+- Transport: one WebSocket `wss://projectidle.eu/ws`, JSON, bundles `{ t: 'b', l: [...] }` (`js/net/net.js`). `game.net.ws` is the socket.
+- `game.net`'s handlers: `'dmg'` (damage, `m.f` flags), `'dead'`/`'alive'` (the own character), `'wb'` (the world boss in the Kolosseum, not field bosses).
+
+## Things to keep in mind
+- Page CSP: `script-src 'self'` (+ hCaptcha), `style-src 'unsafe-inline'` allowed. MV3 content scripts in `world: "MAIN"` still run.
+- The page reports its JS errors to the server (`js/net/oops.js`), filtering extension / userscript errors as noise (`js/net/errnoise.js`). Our scripts never throw into the page anyway.
+- `js/net/clientinfo.js` sends `navigator.webdriver` (automation check, `server/farms.js`). Nothing in the client looks for extensions.
+- A hidden tab throttles timers to about once a minute (the game says so in `net.js`); WebSocket messages still arrive at once. That's why `watch.js` also runs on socket messages.
+- The game's rules come from the server after login: not read yet. Check them (or ask on their Discord) before adding anything that acts in the game.
+- The "two-account view" (`js/net/slot.js`, `js/ui/slothost.js`) puts game slots in frames; the extension only watches the top page.
