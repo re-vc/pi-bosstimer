@@ -7,11 +7,17 @@
     html, body { margin: 0; background: #171512; }
     body { padding: 8px 10px 10px; min-width: 250px; }
     h1 { font: 600 13px system-ui, "Segoe UI", sans-serif; color: #c9b88f; margin: 0 0 6px; }
+    .ver { margin-top: 8px; padding-top: 6px; border-top: 1px solid #3a342c; display: flex; align-items: center; gap: 6px;
+      font: 11px system-ui, "Segoe UI", sans-serif; color: #8a806e; }
+    .ver .txt { flex: 1; }
+    .ver .txt.ready { color: #ffd479; }
+    .ver button { font: inherit; color: #e8e2d4; background: #3a342c; border: 1px solid #5a5040; border-radius: 4px; padding: 1px 6px; cursor: pointer; }
   </style>
 </head>
 <body>
   <h1>Boss timer · Sand des Leidens</h1>
   <div id="grid"></div>
+  <div class="ver"><span class="txt" id="ver"></span><button id="check" title="Ask GitHub for a newer version">Check now</button></div>
   <script src="timers.js"></script>
   <script src="grid.js"></script>
   <script src="popup.js"></script>

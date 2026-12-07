@@ -36,6 +36,7 @@
       },
       onChanged: { addListener(f) { listeners.push(f); } },
     },
+    runtime: { id: 'harness', getManifest: () => ({ version: '0.0.0' }) },
   };
   window.__store = data;
 })();

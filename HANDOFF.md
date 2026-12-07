@@ -1,6 +1,7 @@
 # PI Boss Timer: handoff
 
 ## Next session: start here
+- **First: switch Opera to the installed copy** (remove the old unpacked one, Load unpacked `%LOCALAPPDATA%PI_BossTimerextension`). Then the next real update tests the updater: the "update" badge shows, the desktop shortcut installs it, Opera reloads within a minute and the panel comes back without a tab reload.
 - **Next task: Mew re-tests channel hops** after the 12-07 fix (reload the extension in opera://extensions, then the game tab; press "Reset all" once to clear the wrong timers). Live so far: Mew saw a countdown start on every channel switch without a kill (12-07). Not known yet which rule did it (red "A" = "dead" read, purple "≤" = "missing"). If a wrong timer still starts: open ≡ in the panel and note the log line (it names the rule and the distances).
 - What to check live, and what may need fixing:
   1. The panel shows up on `projectidle.eu/play` after login; drag / fold remembered after a reload.

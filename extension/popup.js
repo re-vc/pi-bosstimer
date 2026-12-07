@@ -10,9 +10,31 @@
   const grid = P.createGrid(document.getElementById('grid'), onAction);
   const store = chrome.storage.local;
 
-  store.get('pbt', r => { state = P.normalize(r.pbt); loaded = true; draw(); });
+  store.get(['pbt', 'pbtUpdate'], r => { state = P.normalize(r.pbt); loaded = true; draw(); showVersion(r.pbtUpdate); });
   chrome.storage.onChanged.addListener((ch, area) => {
-    if (area === 'local' && ch.pbt) { state = P.normalize(ch.pbt.newValue); draw(); }
+    if (area !== 'local') return;
+    if (ch.pbt) { state = P.normalize(ch.pbt.newValue); draw(); }
+    if (ch.pbtUpdate) showVersion(ch.pbtUpdate.newValue);
+  });
+
+  // version + updates (bg.js asks GitHub; the files come with "Update PI Boss Timer" on the desktop)
+  const verEl = document.getElementById('ver'), checkBt = document.getElementById('check');
+  function showVersion(u) {
+    const v = chrome.runtime.getManifest().version;
+    const ready = !!(u && u.ready);
+    verEl.classList.toggle('ready', ready);
+    verEl.textContent = ready
+      ? `v${v} · v${u.latest} is out: run "Update PI Boss Timer" on your desktop`
+      : `v${v}` + (u && u.checkedAt ? ` · up to date (checked ${new Date(u.checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})` : '');
+  }
+  checkBt.addEventListener('click', () => {
+    checkBt.disabled = true;
+    checkBt.textContent = 'Checking…';
+    chrome.runtime.sendMessage('pbt:check', () => {
+      void chrome.runtime.lastError;
+      checkBt.disabled = false;
+      checkBt.textContent = 'Check now';
+    });
   });
 
   function onAction(ch, vnum, act) {

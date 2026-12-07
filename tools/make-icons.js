@@ -75,5 +75,20 @@ function draw(size) {
 
 const dir = path.join(__dirname, '..', 'extension', 'icons');
 fs.mkdirSync(dir, { recursive: true });
-for (const s of [16, 32, 48, 128]) fs.writeFileSync(path.join(dir, `icon${s}.png`), draw(s));
+const pngs = {};
+for (const s of [16, 32, 48, 128]) fs.writeFileSync(path.join(dir, `icon${s}.png`), (pngs[s] = draw(s)));
+
+// icon.ico for the desktop shortcut (update.ps1): PNG images inside an ICO (Windows Vista and later)
+const sizes = [16, 32, 48, 128];
+const head = Buffer.alloc(6 + 16 * sizes.length);
+head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(sizes.length, 4);
+let offset = head.length;
+sizes.forEach((s, i) => {
+  const e = 6 + i * 16;
+  head[e] = s >= 256 ? 0 : s; head[e + 1] = s >= 256 ? 0 : s; head[e + 2] = 0; head[e + 3] = 0;
+  head.writeUInt16LE(1, e + 4); head.writeUInt16LE(32, e + 6);
+  head.writeUInt32LE(pngs[s].length, e + 8); head.writeUInt32LE(offset, e + 12);
+  offset += pngs[s].length;
+});
+fs.writeFileSync(path.join(dir, 'icon.ico'), Buffer.concat([head, ...sizes.map(s => pngs[s])]));
 console.log('icons written to', dir);

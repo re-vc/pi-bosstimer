@@ -11,12 +11,18 @@ Respawn timers for the three field bosses of **Sand des Leidens** in [Project Id
 It only reads what the game page already shows; it never sends anything to the game or presses anything.
 
 ## Install in Opera / Opera GX
-1. Open `opera://extensions`.
-2. Turn on **Developer mode** (top right).
-3. **Load unpacked** → pick the `extension` folder of this project.
-4. Reload the game tab (`https://projectidle.eu/play`).
+1. In PowerShell, run:
+   ```powershell
+   & ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/re-vc/pi-bosstimer/main/update.ps1)))
+   ```
+   It downloads the newest release to `%LOCALAPPDATA%\PI_BossTimer\extension`, copies that path to your clipboard and puts an **Update PI Boss Timer** shortcut on your desktop.
+2. Open `opera://extensions`, turn on **Developer mode** (top right), **Load unpacked** → paste the path → pick the folder.
+3. Reload the game tab (`https://projectidle.eu/play`).
 
-After an update of the files: the reload arrow on the extension's card, then reload the game tab.
+## Updates
+- The toolbar popup shows your version and checks GitHub; when a newer one is out, the panel shows a yellow **update** badge.
+- Double-click **Update PI Boss Timer** on the desktop. Within a minute Opera reloads the extension by itself and the panel comes back in the open game tab. Your timers and kill log stay.
+- Releases: https://github.com/re-vc/pi-bosstimer/releases
 
 ## Cells
 | Looks like | Means |
@@ -42,6 +48,8 @@ When a boss counts as down by itself:
 - The two-account view (game in frames) isn't watched.
 
 ## Development
+- Load `extension/` of this repo unpacked for trying changes (a separate extension from the installed one, with its own timers).
+- Release: `node tools/release.js --notes "what's new"` (next patch version; tests, commit + tag, push, zip, GitHub release). `--dry` only builds the zip.
 - Tests: `node --test tests`
 - Try the real scripts against a fake game: `node tools/serve.js`, then open http://localhost:18765/tools/harness.html
 - Icons: `node tools/make-icons.js`

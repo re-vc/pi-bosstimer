@@ -6,6 +6,8 @@
 // a hidden tab throttles timers to once a minute, its socket messages still arrive at once.
 (() => {
   'use strict';
+  // after an update bg.js puts a new copy into the open tab: the newest one runs, older ones stop
+  const gen = (window.__pbtWatchGen = (window.__pbtWatchGen || 0) + 1);
   const MAP = 'plechito_desert_map_01';
   const VNUMS = new Set([4136, 4137, 4138]);
   const MIN_GAP_MS = 200;
@@ -30,6 +32,7 @@
 
   function tick() {
     try {
+      if (window.__pbtWatchGen !== gen) { stop(); return; }
       const now = performance.now();
       if (now - last < MIN_GAP_MS) return;
       last = now;
@@ -49,5 +52,10 @@
     try { ws?.addEventListener('message', tick); } catch {}
   }
 
-  setInterval(tick, 250);
+  const timer = setInterval(tick, 250);
+  function stop() {
+    clearInterval(timer);
+    try { ws?.removeEventListener('message', tick); } catch {}
+    ws = null;
+  }
 })();
