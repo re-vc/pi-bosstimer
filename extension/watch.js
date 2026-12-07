@@ -17,17 +17,14 @@
     const g = window.game;
     const p = g && g.player;
     if (!g || !p) return { none: true };
-    const out = { map: g.mapName, ch: g.channel, loading: !!g.loading, me: null, bosses: [], far: 0 };
+    const out = { map: g.mapName, ch: g.channel, loading: !!g.loading, me: null, bosses: [] };
     if (!onMap(g.mapName) || g.loading) return out;
     out.me = { x: p.x, y: p.y };
-    let far = 0;
     for (const e of g.entities || []) {
-      if (!e || e === p || e.removed) continue;
-      const d = Math.hypot(e.x - p.x, e.y - p.y);
-      if (Number.isFinite(d) && d > far) far = d;
-      if (VNUMS.has(e.vnum)) out.bosses.push({ vnum: e.vnum, x: e.x, y: e.y, hp: e.hp, mhp: e.maxHp, dead: !!e.dead });
+      if (!e || e === p || e.removed || !VNUMS.has(e.vnum)) continue;
+      // (hp as the game has it: a missing value stays missing, it is no death)
+      out.bosses.push({ vnum: e.vnum, x: e.x, y: e.y, hp: e.hp, mhp: e.maxHp, dead: e.dead === true });
     }
-    out.far = far;
     return out;
   }
 

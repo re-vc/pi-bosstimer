@@ -16,15 +16,22 @@
   const CHANNELS = [1, 2, 3, 4, 5, 6, 7, 8, PVP];
   const chLabel = ch => (ch === PVP ? 'PvP' : `CH${ch}`);
 
-  const DEFAULTS = { respawnS: 600, hopS: 20 };
-  // after arriving on a channel: wait this long before a boss that isn't at its spot counts as missing
-  const ARRIVE_GRACE_MS = 2500;
+  // missCheck: a boss not at its spot counts as down (the hop scan); can be switched off in the panel
+  const DEFAULTS = { respawnS: 600, hopS: 20, missCheck: true };
+  // after arriving on a channel: nothing is read this long (the old channel's monsters may still be in the list)
+  const ARRIVE_IGNORE_MS = 1500;
+  // after arriving on a channel: wait this long before a boss that isn't at its spot can count as missing
+  const ARRIVE_GRACE_MS = 5000;
+  // ... and it must be missing this long in a row
+  const MISS_HOLD_MS = 3000;
   // a timer that ran out this short ago isn't contradicted by a boss not being there yet
   const DUE_GRACE_MS = 15000;
-  // a spot counts as in view when it's this share of the learned view range away (the edge is fuzzy)
-  const VIEW_SHARE = 0.75;
-  // no "missing" before the view range is at least this (game metres)
-  const MIN_RANGE = 5;
+  // missing only when its spot is this close: this share of the farthest distance that boss itself was ever seen from
+  const SEEN_SHARE = 0.7;
+  // no "missing" before a boss was seen from at least this far (game metres)
+  const MIN_SEEN = 8;
+  // the tracker's event list (shown in the panel) keeps this many
+  const EVENTS_MAX = 30;
 
   const key = (ch, vnum) => `${ch}:${vnum}`;
   const isBossMap = map => typeof map === 'string' && (map === MAP || map.startsWith(MAP + '#'));
@@ -37,7 +44,8 @@
   const FIX_MS = 60000;
 
   function emptyState() {
-    return { v: 1, cells: {}, spots: {}, viewRange: 0, log: [], settings: { ...DEFAULTS } };
+    // spots: where each boss stands; seenDist: the farthest each boss was seen from (both learned, the same on every channel)
+    return { v: 1, cells: {}, spots: {}, seenDist: {}, log: [], settings: { ...DEFAULTS } };
   }
 
   // a state from storage, filled up to the current shape
@@ -48,7 +56,7 @@
       v: 1,
       cells: s.cells && typeof s.cells === 'object' ? s.cells : {},
       spots: s.spots && typeof s.spots === 'object' ? s.spots : {},
-      viewRange: Number.isFinite(s.viewRange) ? s.viewRange : 0,
+      seenDist: s.seenDist && typeof s.seenDist === 'object' ? s.seenDist : {},
       log: Array.isArray(s.log) ? s.log : [],
       settings: { ...DEFAULTS, ...(s.settings || {}) },
     };
@@ -222,13 +230,21 @@
   // far = the farthest entity from the player right now (the view range is learned from it)
   function createTracker() {
     return {
-      map: null, ch: null, arrivedAt: 0, lastCh: null, hopAt: 0, prev: new Map(),
+      map: null, ch: null, arrivedAt: 0, lastCh: null, hopAt: 0, prev: new Map(), missSince: new Map(),
+      // what happened and why, newest last: { t, ch, vnum, what, why } (the panel's log)
+      events: [],
+
+      note(t, ch, vnum, what, why) {
+        this.events.push({ t, ch, vnum, what, why });
+        if (this.events.length > EVENTS_MAX) this.events.shift();
+      },
 
       // returns true if state changed (save it)
       observe(state, obs, now) {
         if (!obs || obs.loading || !obs.me || !isBossMap(obs.map) || !CHANNELS.includes(obs.ch)) {
           this.ch = null;
           this.prev = new Map();
+          this.missSince = new Map();
           return false;
         }
         let changed = false;
@@ -237,25 +253,34 @@
           this.map = obs.map; this.ch = obs.ch; this.lastCh = obs.ch;
           this.arrivedAt = now;
           this.prev = new Map();
+          this.missSince = new Map();
         }
-        const ch = obs.ch, settled = now - this.arrivedAt >= ARRIVE_GRACE_MS;
-
-        if (settled && Number.isFinite(obs.far) && half(obs.far) > state.viewRange) {
-          state.viewRange = half(obs.far);
-          changed = true;
-        }
+        const ch = obs.ch, here = now - this.arrivedAt;
+        if (here < ARRIVE_IGNORE_MS) return false;
+        const settled = here >= ARRIVE_GRACE_MS;
+        const seenDist = state.seenDist || (state.seenDist = {});
 
         const seen = new Set();
         for (const b of obs.bosses || []) {
           if (!VNUMS.includes(b.vnum)) continue;
           seen.add(b.vnum);
+          this.missSince.delete(b.vnum);
           const prev = this.prev.get(b.vnum);
-          const dead = !!b.dead || !(b.hp > 0);
+          // dead only by the game's own dead state or an HP that is really 0 (a missing HP is no death)
+          const dead = b.dead === true || (Number.isFinite(b.hp) && b.hp <= 0);
           if (dead) {
-            if (!prev || !prev.dead) changed = kill(state, ch, b.vnum, now, 'auto') || changed;
+            if (prev && !prev.dead) {
+              changed = kill(state, ch, b.vnum, now, 'auto') || changed;
+              this.note(now, ch, b.vnum, 'killed', 'seen dying');
+            } else if (!prev) {
+              // came into view already dead: died just now, not seen how - like missing
+              if (missed(state, ch, b.vnum, now)) { changed = true; this.note(now, ch, b.vnum, 'down', 'already dead when it came into view'); }
+            }
           } else {
-            changed = seenAlive(state, ch, b.vnum, now) || changed;
+            if (seenAlive(state, ch, b.vnum, now)) { changed = true; this.note(now, ch, b.vnum, 'up', 'seen alive'); }
             changed = learnSpot(state, b) || changed;
+            const d = Math.hypot(b.x - obs.me.x, b.y - obs.me.y);
+            if (Number.isFinite(d) && half(d) > (seenDist[b.vnum] || 0)) { seenDist[b.vnum] = half(d); changed = true; }
           }
           this.prev.set(b.vnum, { dead });
         }
@@ -263,9 +288,15 @@
         for (const vnum of VNUMS) {
           if (seen.has(vnum)) continue;
           this.prev.delete(vnum);
-          const spot = state.spots[vnum];
-          if (!settled || !spot || state.viewRange < MIN_RANGE) continue;
-          if (dist(obs.me, spot) <= state.viewRange * VIEW_SHARE) changed = missed(state, ch, vnum, now) || changed;
+          const spot = state.spots[vnum], far = seenDist[vnum] || 0;
+          const close = spot && far >= MIN_SEEN && dist(obs.me, spot) <= far * SEEN_SHARE;
+          if (!settled || !close || state.settings?.missCheck === false) { this.missSince.delete(vnum); continue; }
+          if (!this.missSince.has(vnum)) this.missSince.set(vnum, now);
+          if (now - this.missSince.get(vnum) < MISS_HOLD_MS) continue;
+          if (missed(state, ch, vnum, now)) {
+            changed = true;
+            this.note(now, ch, vnum, 'down', `not at its spot ${Math.round(dist(obs.me, spot))} m away (seen from up to ${Math.round(far)} m)`);
+          }
         }
         return changed;
       },
@@ -292,7 +323,8 @@
   }
 
   const api = {
-    MAP, BOSSES, VNUMS, PVP, CHANNELS, DEFAULTS, ARRIVE_GRACE_MS, DUE_GRACE_MS, VIEW_SHARE, MIN_RANGE,
+    MAP, BOSSES, VNUMS, PVP, CHANNELS, DEFAULTS, ARRIVE_IGNORE_MS, ARRIVE_GRACE_MS, MISS_HOLD_MS, DUE_GRACE_MS,
+    SEEN_SHARE, MIN_SEEN, EVENTS_MAX,
     chLabel, key, isBossMap, emptyState, normalize, kill, seenAlive, missed, reset, resetAll, action,
     cellView, fmt, createTracker, learnSpot,
     LOG_MAX, FIX_MS, fmtDate, csvSep, csvCell, toCsv, timersRows, logRows, exportCsv,

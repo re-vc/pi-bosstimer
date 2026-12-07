@@ -1,7 +1,7 @@
 # PI Boss Timer: handoff
 
 ## Next session: start here
-- **Next task: Mew's first live test in Opera GX** (load unpacked from `extension/`, see README). Nothing has run in the real game yet.
+- **Next task: Mew re-tests channel hops** after the 12-07 fix (reload the extension in opera://extensions, then the game tab; press "Reset all" once to clear the wrong timers). Live so far: Mew saw a countdown start on every channel switch without a kill (12-07). Not known yet which rule did it (red "A" = "dead" read, purple "≤" = "missing"). If a wrong timer still starts: open ≡ in the panel and note the log line (it names the rule and the distances).
 - What to check live, and what may need fixing:
   1. The panel shows up on `projectidle.eu/play` after login; drag / fold remembered after a reload.
   2. Standing near a boss on Sand des Leidens: its cell turns UP on the right channel (row highlighted = `game.channel`).
@@ -15,6 +15,10 @@
 - Ideas for later (only if Mew wants them): share timers with friends / guild, read the respawn time from the game's wiki data, sound alerts (Mew picked visual only).
 
 ## Where we are
+- 2026-12-07, session 1 continued:
+  - Moved out of Sightline into `D:aNewModdingHubProjectIdleToolsPI_BossTimer` (Project Idle Tools; old folder recycled).
+  - Mew's live report: switching channels starts a countdown without a kill. Two suspects, both fixed: a boss whose HP value is missing counted as dead (`!(hp > 0)`), and "missing" used a global view range (the farthest of any entity, too big for a square view area). Now: dead = the game's `dead` flag or HP really 0; a boss that arrives already dead = `≤`, not a seen kill; nothing read for 1.5 s after arriving (old channel's monsters); "missing" only 5 s after arriving, 3 s in a row, and closer than 70 % of the farthest that boss was ever seen from (`seenDist`); switch to turn it off; ≡ event log in the panel.
+  - Asked: can boss status come from packets? No: the socket carries the same snapshots `game.entities` is built from (own channel, own view). The channel list (`chs`) only has `[channel, load]` + the hop wait; the wiki only respawn times. 32 tests.
 - 2026-12-06, session 1: project set up from scratch.
   - Probed the game's client code (logged out, in Claude's browser pane): bosses 4136 / 4137 / 4138 on `plechito_desert_map_01`, channels 1-8 + PvP 25, `window.game.entities` with `vnum` / `hp` / `dead`. Only your own channel and view are visible to the page, so: auto-start where possible + buttons. Details in `docs/game-facts.md`.
   - Picked a browser extension over a local web app (a web app can't see the game page). Mew's picks: overlay + popup, visual alerts only, project name `pi-bosstimer` / `pbt`.

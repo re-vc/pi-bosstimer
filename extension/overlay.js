@@ -48,11 +48,19 @@
     .bar .hop { font-weight: 400; color: #8a806e; font-variant-numeric: tabular-nums; }
     .bar .hop.wait { color: #ffb070; }
     .bar .fold { cursor: pointer; background: none; border: none; color: #c9b88f; font: inherit; padding: 0 4px; }
-    .panel.folded .body { display: none; }
+    .panel.folded .body, .panel.folded .logbox { display: none; }
+    .logbox { display: none; margin-top: 6px; border-top: 1px solid #3a342c; padding-top: 4px; font: 11px/1.35 system-ui, "Segoe UI", sans-serif; color: #b8ae98; max-width: 300px; }
+    .panel.showlog .logbox { display: block; }
+    .logbox .ev { white-space: normal; }
+    .logbox .ev b { color: #e8e2d4; font-weight: 600; }
+    .logbox .none { color: #6f675a; }
+    .logbox label { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; color: #c9b88f; cursor: pointer; }
   </style>
-  <div class="panel"><div class="bar"><span class="title">Boss timer</span><span class="hop"></span><button class="fold" title="Fold">–</button></div><div class="body"></div></div>`;
+  <div class="panel"><div class="bar"><span class="title">Boss timer</span><span class="hop"></span><button class="fold logbt" title="What happened and why">≡</button><button class="fold foldbt" title="Fold">–</button></div><div class="body"></div>
+  <div class="logbox"><label><input type="checkbox" class="miss"> Mark a boss down when it's not at its spot</label><div class="evs"></div></div></div>`;
   const panel = shadow.querySelector('.panel'), bar = shadow.querySelector('.bar'), hopEl = shadow.querySelector('.hop');
-  const foldBt = shadow.querySelector('.fold');
+  const foldBt = shadow.querySelector('.foldbt'), logBt = shadow.querySelector('.logbt');
+  const missBox = shadow.querySelector('.miss'), evsEl = shadow.querySelector('.evs');
   const grid = P.createGrid(shadow.querySelector('.body'), onAction);
 
   // clicks on the panel never reach the game (it would walk there)
@@ -71,12 +79,13 @@
       host.style.right = 'auto';
     }
     panel.classList.toggle('folded', !!ui.folded);
+    panel.classList.toggle('showlog', !!ui.log);
     foldBt.textContent = ui.folded ? '+' : '–';
   }
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   function saveUi() {
     const r = host.getBoundingClientRect();
-    store.set({ pbtUi: { x: Math.round(r.left), y: Math.round(r.top), folded: panel.classList.contains('folded') } });
+    store.set({ pbtUi: { x: Math.round(r.left), y: Math.round(r.top), folded: panel.classList.contains('folded'), log: panel.classList.contains('showlog') } });
   }
 
   foldBt.addEventListener('click', e => {
@@ -87,9 +96,24 @@
     saveUi();
   });
 
+  // ≡: the log of what happened and why, with the switch for the "not at its spot" check
+  logBt.addEventListener('click', e => {
+    e.stopPropagation();
+    panel.classList.toggle('showlog');
+    saveUi();
+    draw();
+  });
+  missBox.addEventListener('change', () => {
+    if (!loaded) return;
+    state.settings.missCheck = missBox.checked;
+    tracker.note(Date.now(), null, null, missBox.checked ? 'on' : 'off', 'the "not at its spot" check');
+    save();
+    draw();
+  });
+
   // drag by the title bar
   bar.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.target === foldBt) return;
+    if (e.button !== 0 || e.target === foldBt || e.target === logBt) return;
     const r = host.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
     bar.setPointerCapture(e.pointerId);
     const move = ev => {
@@ -105,8 +129,33 @@
   // ---------------------------------------------------------------- buttons
   function onAction(ch, vnum, act) {
     if (!loaded) return;
-    const changed = act === 'resetAll' ? P.resetAll(state) : P.action(state, ch, vnum, act, Date.now());
-    if (changed) { save(); draw(); }
+    const now = Date.now();
+    const changed = act === 'resetAll' ? P.resetAll(state) : P.action(state, ch, vnum, act, now);
+    if (!changed) return;
+    const what = act === 'resetAll' ? ['reset', 'all timers, by hand'] : act === 'reset' ? ['reset', 'by hand']
+      : act === 'kill' ? ['killed', 'entered by hand'] : ['killed', `entered by hand, ${act.slice(4)} min ago`];
+    tracker.note(now, ch, vnum, what[0], what[1]);
+    save();
+    draw();
+  }
+
+  const shortOf = vnum => P.BOSSES.find(b => b.vnum === vnum)?.short || '';
+  function drawLog() {
+    if (!panel.classList.contains('showlog')) return;
+    missBox.checked = state.settings.missCheck !== false;
+    const evs = tracker.events.slice(-8).reverse();
+    const sig = JSON.stringify(evs);
+    if (evsEl.dataset.sig === sig) return;
+    evsEl.dataset.sig = sig;
+    evsEl.replaceChildren();
+    if (!evs.length) evsEl.appendChild(Object.assign(document.createElement('div'), { className: 'none', textContent: 'Nothing yet since this page opened.' }));
+    for (const ev of evs) {
+      const row = document.createElement('div');
+      row.className = 'ev';
+      const where = ev.ch != null ? `${P.chLabel(ev.ch)} ${shortOf(ev.vnum)}`.trim() + ': ' : '';
+      row.append(P.fmtDate(ev.t).slice(11) + ' ', Object.assign(document.createElement('b'), { textContent: where + ev.what }), ` – ${ev.why}`);
+      evsEl.appendChild(row);
+    }
   }
 
   // ---------------------------------------------------------------- what the game shows
@@ -124,6 +173,7 @@
     const left = tracker.hopLeft(state, now);
     hopEl.textContent = curCh == null ? 'not on Sand des Leidens' : left > 0 ? `hop in ${left}s` : `${P.chLabel(curCh)} · hop ok`;
     hopEl.classList.toggle('wait', left > 0);
+    drawLog();
   }
   setInterval(draw, 1000);
 })();

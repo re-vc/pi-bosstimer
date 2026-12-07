@@ -16,11 +16,13 @@ Read from the game's own client code (projectidle.eu, 2026-12-06, logged out). T
 - `game.channel`: 1..8 (`CH_MAX = 8`), **25 = PvP** (`CH_PVP`), 99 = GLOBAL (`CH_SHARED`: dungeons, Kolosseum, the first map of each empire), 0 = none.
 - Map key per channel: `name` for channel 1, `name#cN` for channel N (`name#c1` = exactly channel 1).
 - Set in `js/main.js` on 'enter': `game.channel = m.ch || 0`.
+- Channel window (`js/ui/channel.js`): asks the server with `{ t: 'chs' }`, gets `{ ch, list: [[channel, load], ...], group, wait, pvpWait }` (`wait` = seconds until the next hop). No boss info for any channel; changing = `{ t: 'channel', ch }`.
 - Channel hop cooldown: the client default `hop: 60` s, but Mew sees **20 s** live (server setting). You land on the same spot.
 
 ## What the page knows (`window.game`, `js/game/game.js`, `js/game/remote.js`)
 - `window.game` is global (`main.js`: `window.game = game`), created after login (`loadWorld`).
 - `game.mapName` (base map name), `game.channel`, `game.loading` (true while a map loads), `game.player` (`x`, `y` in metres).
+- A monster's `hp` comes from its spawn data (`remote.js apply(t)`: `t = [vid, x*10, y*10, rot, st, hp, mhp, lv]`); whether the server always fills `hp` isn't confirmed live, so the timer never takes a missing `hp` as dead.
 - `game.entities[]`: the player + everything in view. Each: `kind` ('pc', 'mob', 'item', ...), `vid`, `vnum` (monster id), `x`, `y`, `hp`, `maxHp`, `dead` (server state `st === 4`), `removed`.
 - Snapshots (`'s'` message, `onSnapshot`): `a` = entities coming into view, `m` = moves/updates, `d` = vids leaving view. Only what's near the player: **other channels and far parts of the map are invisible to the client.**
 - Transport: one WebSocket `wss://projectidle.eu/ws`, JSON, bundles `{ t: 'b', l: [...] }` (`js/net/net.js`). `game.net.ws` is the socket.

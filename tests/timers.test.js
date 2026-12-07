@@ -59,8 +59,13 @@ test('seen alive -> UP, clears a running timer (a wrong manual start)', () => {
   assert.ok(!P.seenAlive(s, 1, 4136, T0 + 6000), 'already up: no change, no save');
 });
 
+// after arriving on a channel nothing is read for ARRIVE_IGNORE_MS: arrive there first, then observe from `t`
+const IGN = P.ARRIVE_IGNORE_MS;
+function arrive(tr, s, o, t) { tr.observe(s, obs(o), t - IGN); return t; }
+
 test('tracker: boss alive then dies in view = auto kill on the current channel', () => {
   const s = P.emptyState(), tr = P.createTracker();
+  arrive(tr, s, { ch: 3 }, T0);
   tr.observe(s, obs({ ch: 3, bosses: [boss(4136)] }), T0);
   assert.equal(P.cellView(s, 3, 4136, T0).kind, 'up');
   assert.ok(tr.observe(s, obs({ ch: 3, bosses: [boss(4136, { hp: 0, dead: true })] }), T0 + 500));
@@ -68,33 +73,61 @@ test('tracker: boss alive then dies in view = auto kill on the current channel',
   assert.equal(v.kind, 'count');
   assert.equal(v.src, 'auto');
   assert.equal(v.text, '9:59');
+  assert.equal(tr.events.at(-1).what, 'killed');
   // the corpse stays a few ticks: no new kill time
   assert.ok(!tr.observe(s, obs({ ch: 3, bosses: [boss(4136, { hp: 0, dead: true })] }), T0 + 1000));
-  tr.observe(s, obs({ ch: 3, bosses: [boss(4136, { hp: 0, dead: true })] }), T0 + 3000);
   assert.equal(s.cells['3:4136'].at, T0 + 500);
   // other channels untouched
   assert.equal(P.cellView(s, 4, 4136, T0).kind, 'unknown');
 });
 
+test('tracker: a boss without an HP value is not dead (the channel-switch bug)', () => {
+  const s = P.emptyState(), tr = P.createTracker();
+  arrive(tr, s, { ch: 2 }, T0);
+  tr.observe(s, obs({ ch: 2, bosses: [boss(4137, { hp: undefined })] }), T0);
+  tr.observe(s, obs({ ch: 2, bosses: [boss(4137, { hp: null })] }), T0 + 500);
+  assert.equal(P.cellView(s, 2, 4137, T0 + 500).kind, 'up');
+  assert.ok(!tr.events.some(e => e.what === 'killed'));
+});
+
+test('tracker: right after a channel switch nothing is read (old monsters still in the list)', () => {
+  const s = P.emptyState(), tr = P.createTracker();
+  arrive(tr, s, { ch: 1 }, T0);
+  tr.observe(s, obs({ ch: 1, bosses: [boss(4138)] }), T0);
+  // switched to CH2, the list still has CH1's boss dying / alive for a moment
+  tr.observe(s, obs({ ch: 2, bosses: [boss(4138, { hp: 0, dead: true })] }), T0 + 100);
+  tr.observe(s, obs({ ch: 2, bosses: [boss(4138)] }), T0 + 100 + IGN - 1);
+  assert.equal(s.cells['2:4138'], undefined);
+});
+
+test('tracker: a boss that comes into view already dead = down, kill time unknown (not a seen kill)', () => {
+  const s = P.emptyState(), tr = P.createTracker();
+  arrive(tr, s, { ch: 5 }, T0);
+  tr.observe(s, obs({ ch: 5, bosses: [boss(4138, { hp: 0, dead: true })] }), T0);
+  assert.equal(s.cells['5:4138'].st, 'missed');
+  assert.equal(s.log.length, 0, 'not in the kill log');
+});
+
 test('tracker: not on the boss map, loading or no player = nothing', () => {
   const s = P.emptyState(), tr = P.createTracker();
-  assert.ok(!tr.observe(s, obs({ map: 'pidle_colosseum', bosses: [boss(4136)] }), T0));
-  assert.ok(!tr.observe(s, obs({ loading: true, bosses: [boss(4136)] }), T0));
-  assert.ok(!tr.observe(s, obs({ me: null, bosses: [boss(4136)] }), T0));
-  assert.ok(!tr.observe(s, obs({ ch: 99, bosses: [boss(4136)] }), T0), 'GLOBAL has no channels');
-  assert.ok(!tr.observe(s, null, T0));
+  for (const t of [T0, T0 + 5000]) {
+    assert.ok(!tr.observe(s, obs({ map: 'pidle_colosseum', bosses: [boss(4136)] }), t));
+    assert.ok(!tr.observe(s, obs({ loading: true, bosses: [boss(4136)] }), t));
+    assert.ok(!tr.observe(s, obs({ me: null, bosses: [boss(4136)] }), t));
+    assert.ok(!tr.observe(s, obs({ ch: 99, bosses: [boss(4136)] }), t), 'GLOBAL has no channels');
+    assert.ok(!tr.observe(s, null, t));
+  }
   assert.deepEqual(s.cells, {});
 });
 
-test('tracker: learns the spot and the view range (not in the first moments on a channel)', () => {
+test('tracker: learns the spot and how far each boss is seen from', () => {
   const s = P.emptyState(), tr = P.createTracker();
-  tr.observe(s, obs({ bosses: [boss(4137, { x: 120.3, y: 80.2 })], far: 40 }), T0);
+  arrive(tr, s, { ch: 1 }, T0);
+  tr.observe(s, obs({ bosses: [boss(4137, { x: 120.3, y: 80.2 })] }), T0);
   assert.deepEqual(s.spots[4137], { x: 120.5, y: 80 });
-  assert.equal(s.viewRange, 0, 'not settled yet');
-  tr.observe(s, obs({ bosses: [boss(4137, { x: 120.3, y: 80.2 })], far: 40 }), T0 + P.ARRIVE_GRACE_MS);
-  assert.equal(s.viewRange, 40);
-  tr.observe(s, obs({ far: 25 }), T0 + P.ARRIVE_GRACE_MS + 500);
-  assert.equal(s.viewRange, 40, 'keeps the largest');
+  assert.equal(s.seenDist[4137], 28.5);     // 28.4 m from (100, 100)
+  tr.observe(s, obs({ bosses: [boss(4137, { x: 105, y: 100 })] }), T0 + 500);
+  assert.equal(s.seenDist[4137], 28.5, 'keeps the largest');
 });
 
 test('tracker: a chasing boss (not full HP) does not move its spot', () => {
@@ -105,30 +138,60 @@ test('tracker: a chasing boss (not full HP) does not move its spot', () => {
   assert.deepEqual(s.spots[4136], { x: 103, y: 100 });
 });
 
+// boss 4136's spot 10 m from the player, seen from up to 40 m before; 4137's spot far away
 function scanState() {
   const s = P.emptyState();
   s.spots[4136] = { x: 110, y: 100 };
-  s.spots[4137] = { x: 400, y: 400 }; // far away, out of view
-  s.viewRange = 40;
+  s.seenDist[4136] = 40;
+  s.spots[4137] = { x: 400, y: 400 };
+  s.seenDist[4137] = 40;
   return s;
 }
+// arrive on ch at t0 and stay (empty view) until t
+function stay(tr, s, ch, t0, t) {
+  for (let t1 = t0 - IGN; t1 <= t; t1 += 500) tr.observe(s, obs({ ch }), t1);
+}
 
-test('hop scan: spot in view, boss missing after the grace = down, at most 10 min', () => {
+test('hop scan: spot close, boss missing for 3 s after the grace = down, at most 10 min', () => {
   const s = scanState(), tr = P.createTracker();
-  tr.observe(s, obs({ ch: 5 }), T0);
-  assert.equal(P.cellView(s, 5, 4136, T0).kind, 'unknown', 'grace: entities may still be arriving');
-  assert.ok(tr.observe(s, obs({ ch: 5 }), T0 + P.ARRIVE_GRACE_MS));
-  const v = P.cellView(s, 5, 4136, T0 + P.ARRIVE_GRACE_MS);
+  const ready = T0 + P.ARRIVE_GRACE_MS - IGN;   // the grace counts from arriving
+  stay(tr, s, 5, T0, ready + P.MISS_HOLD_MS - 500);
+  assert.equal(P.cellView(s, 5, 4136, ready).kind, 'unknown', 'not missing long enough yet');
+  tr.observe(s, obs({ ch: 5 }), ready + P.MISS_HOLD_MS);
+  const v = P.cellView(s, 5, 4136, ready + P.MISS_HOLD_MS);
   assert.equal(v.kind, 'bound');
   assert.equal(v.text, '≤10:00');
-  assert.equal(P.cellView(s, 5, 4137, T0 + P.ARRIVE_GRACE_MS).kind, 'unknown', 'its spot is out of view');
+  assert.match(tr.events.at(-1).why, /not at its spot 10 m away/);
+  assert.equal(P.cellView(s, 5, 4137, ready + P.MISS_HOLD_MS).kind, 'unknown', 'its spot is far');
+});
+
+test('hop scan: the boss showing up late (slow channel load) is no miss', () => {
+  const s = scanState(), tr = P.createTracker();
+  const ready = T0 + P.ARRIVE_GRACE_MS - IGN;
+  stay(tr, s, 5, T0, ready + 1000);
+  tr.observe(s, obs({ ch: 5, bosses: [boss(4136)] }), ready + 1500);
+  stay(tr, s, 5, ready + 2000 + IGN, ready + 2500);      // (same channel: no new arrival)
+  assert.equal(P.cellView(s, 5, 4136, ready + 2500).kind, 'up');
+});
+
+test('hop scan: spot farther than 70 % of where the boss was seen from = no miss', () => {
+  const s = scanState(), tr = P.createTracker();
+  s.spots[4136] = { x: 130, y: 100 };          // 30 m away, seen from up to 40 m: 30 > 28
+  stay(tr, s, 3, T0, T0 + 20_000);
+  assert.equal(s.cells['3:4136'], undefined);
+});
+
+test('hop scan: switched off in the settings = no miss', () => {
+  const s = scanState(), tr = P.createTracker();
+  s.settings.missCheck = false;
+  stay(tr, s, 3, T0, T0 + 20_000);
+  assert.equal(s.cells['3:4136'], undefined);
 });
 
 test('hop scan: a known timer is never overwritten by a miss', () => {
   const s = scanState(), tr = P.createTracker();
   P.kill(s, 5, 4136, T0 - 120_000, 'auto');
-  tr.observe(s, obs({ ch: 5 }), T0);
-  tr.observe(s, obs({ ch: 5 }), T0 + P.ARRIVE_GRACE_MS);
+  stay(tr, s, 5, T0, T0 + 20_000);
   assert.equal(s.cells['5:4136'].st, 'down');
   assert.equal(s.cells['5:4136'].at, T0 - 120_000);
 });
@@ -136,28 +199,23 @@ test('hop scan: a known timer is never overwritten by a miss', () => {
 test('hop scan: seen UP earlier, now gone from its spot = missed', () => {
   const s = scanState(), tr = P.createTracker();
   P.seenAlive(s, 6, 4136, T0 - 60_000);
-  tr.observe(s, obs({ ch: 6 }), T0);
-  tr.observe(s, obs({ ch: 6 }), T0 + P.ARRIVE_GRACE_MS);
+  stay(tr, s, 6, T0, T0 + 20_000);
   assert.equal(s.cells['6:4136'].st, 'missed');
 });
 
 test('hop scan: timer just ran out and boss not back yet = no new miss; long after = new miss', () => {
   const s = scanState(), tr = P.createTracker();
   P.kill(s, 7, 4136, T0 - 600_000, 'auto');
-  tr.observe(s, obs({ ch: 7 }), T0);
-  assert.ok(!tr.observe(s, obs({ ch: 7 }), T0 + P.ARRIVE_GRACE_MS));
+  stay(tr, s, 7, T0, T0 + 10_000);
   assert.equal(s.cells['7:4136'].st, 'down');
-  const late = T0 + P.DUE_GRACE_MS + 1000;
-  assert.ok(tr.observe(s, obs({ ch: 7 }), late));
+  stay(tr, s, 7, T0 + 10_000 + IGN, T0 + P.DUE_GRACE_MS + 1000);
   assert.equal(s.cells['7:4136'].st, 'missed');
-  assert.equal(s.cells['7:4136'].at, late);
 });
 
-test('hop scan: no miss before a view range is known', () => {
+test('hop scan: no miss before the boss was ever seen from far enough', () => {
   const s = scanState(), tr = P.createTracker();
-  s.viewRange = 0;
-  tr.observe(s, obs({ ch: 2, far: 0 }), T0);
-  tr.observe(s, obs({ ch: 2, far: 0 }), T0 + P.ARRIVE_GRACE_MS);
+  s.seenDist[4136] = P.MIN_SEEN - 1;
+  stay(tr, s, 2, T0, T0 + 20_000);
   assert.equal(s.cells['2:4136'], undefined);
 });
 
@@ -175,12 +233,11 @@ test('hop counter: starts on a channel change, counts the 20 s down', () => {
   assert.equal(tr.hopLeft(s, T0 + 31000), 20);
 });
 
-test('hop scan: entering a channel resets what was seen, a dead boss there is a fresh kill', () => {
-  const s = P.emptyState(), tr = P.createTracker();
-  tr.observe(s, obs({ ch: 1, bosses: [boss(4138, { hp: 0, dead: true })] }), T0);
-  tr.observe(s, obs({ ch: 2, bosses: [boss(4138, { hp: 0, dead: true })] }), T0 + 1000);
-  assert.equal(s.cells['1:4138'].at, T0);
-  assert.equal(s.cells['2:4138'].at, T0 + 1000);
+test('tracker: the event list is capped', () => {
+  const tr = P.createTracker();
+  for (let i = 0; i < P.EVENTS_MAX + 5; i++) tr.note(T0 + i, 1, 4136, 'up', 'x');
+  assert.equal(tr.events.length, P.EVENTS_MAX);
+  assert.equal(tr.events[0].t, T0 + 5);
 });
 
 test('normalize: junk from storage becomes a usable state', () => {

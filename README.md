@@ -28,9 +28,16 @@ After an update of the files: the reload arrow on the extension's card, then rel
 
 The row of the channel you're on is highlighted.
 
+**≡** in the panel's title bar opens a short log of what happened and why ("CH4 Naga: down – not at its spot 18 m away (seen from up to 32 m)"), with a switch for the "not at its spot" check. If a timer starts that shouldn't have, the log line says which rule did it.
+
+When a boss counts as down by itself:
+- **seen dying**: it was alive in view, then the game marks it dead (red, **A**);
+- **already dead when it came into view**, or **not at its spot**: purple `≤`. "Not at its spot" only counts after you've been on the channel 5 s, it's missing 3 s in a row, and you stand closer to its spot than 70 % of the farthest distance that boss was ever seen from. So it starts working after you've once walked up to the bosses from a distance.
+
 ## Limits
 - The game only tells the page about things near you on your channel. Other channels: hop there or use the buttons.
-- "Missing at its spot" needs the extension to have seen that boss once (it learns where each boss stands and how far you can see).
+- "Not at its spot" needs the extension to have seen that boss once from a distance (it learns where each boss stands and how far away it shows up).
+- The game doesn't tell the page anything about bosses on other channels (its channel list only has how full each channel is), so there's no way to read them without being there.
 - Best with the game tab visible: a background tab is slowed down by the browser.
 - The two-account view (game in frames) isn't watched.
 
