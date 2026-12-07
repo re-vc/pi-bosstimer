@@ -15,7 +15,8 @@ $Ua = @{ 'User-Agent' = 'pi-bosstimer-updater' }
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 function Say([string]$Text, [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
-function Finish([int]$Code) { if (-not $Quiet) { Start-Sleep -Seconds 6 }; exit $Code }
+# (return, never exit: run with the one-liner, exit would close the PowerShell window)
+function Pause-End { if (-not $Quiet) { Start-Sleep -Seconds 6 } }
 
 function Add-Shortcut {
   $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Update PI Boss Timer.lnk'
@@ -47,7 +48,7 @@ try {
   if ($installed -and ([version]$installed -ge [version]$latest)) {
     Say "Up to date (v$installed)." 'Green'
     Add-Shortcut
-    Finish 0
+    Pause-End; return
   }
 
   Say ("Downloading v$latest" + $(if ($installed) { " (you have v$installed)" } else { '' }) + ' ...')
@@ -79,10 +80,10 @@ try {
     Start-Process explorer.exe $Dir
     if (-not $Quiet) { Start-Sleep -Seconds 20 }
   }
-  Finish 0
+  Pause-End; return
 } catch {
   Say "Update failed: $($_.Exception.Message)" 'Red'
-  Finish 1
+  Pause-End; return
 } finally {
   if ($tmp -and (Test-Path $tmp)) { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
