@@ -34,6 +34,8 @@ Read from the game's own client code (projectidle.eu, 2026-12-06, logged out). T
 - Offer: `id`, `p` (price **per piece**, Yang), `s` (seller's character id), `sn` (seller's name), `e` (end time, ms; the client keeps a clock skew), `it` (the item as the game stores it: `v` vnum, `c` count, `a` bonuses `[[type, value], ...]`, plus rarity / sockets / quality fields, see `ItemInstance.from` in `js/game/items.js`). Item names come from `DB.items[v]` (game data).
 - The page keeps it at `window.game.ui.auction.offers` (a Map id -> offer), `.ver` = change number.
 - `op: 'me'`: your own Abholfach (`g` Yang, `it` items) and the history of your own offers, sales and purchases. `op: 'box'` at every login: what waits in the Abholfach. **No market-wide sale history**: past sale prices of others aren't sent, only the offers up right now.
+- Live changes: `add` `{ o: offer }`; `set` `{ id, c }` = the offer's count went down = **someone bought (old - new) pieces at `p`** (a sure sale); `del` `{ id }` = gone: bought out, taken back, ran out or removed by the team (not told which; before `e` it's a buy-out or a take-back).
+- Own history `me.h`: rows `[t, kind, vnum, count, yang, who]`, kind = `sold` (to who) / `buy` (from who) / `list` / `cancel` / `back` (ran out) / `team`. Comes with `all` / `delta` / `me`.
 - Actions (not to be sent by our tools): `buy` `{ id, n, p, v }`, `list`, `cancel`, `take`.
 
 ## Things to keep in mind
