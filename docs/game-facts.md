@@ -28,6 +28,14 @@ Read from the game's own client code (projectidle.eu, 2026-12-06, logged out). T
 - Transport: one WebSocket `wss://projectidle.eu/ws`, JSON, bundles `{ t: 'b', l: [...] }` (`js/net/net.js`). `game.net.ws` is the socket.
 - `game.net`'s handlers: `'dmg'` (damage, `m.f` flags), `'dead'`/`'alive'` (the own character), `'wb'` (the world boss in the Kolosseum, not field bosses).
 
+## Auction house (Auktionshaus): `js/game/auction.js`, `js/ui/auction.js`
+- The Auktionator (NPC vnum 20420) stands in the first village of each empire; talking to him opens the window, which sends `{ t: 'auc', npc, op: 'open' }` (with `v`, `b` when it already has a list).
+- The server answers with **the whole market**: `op: 'all'` (+ `'part'` for long lists) `{ list: [offer...], v, b, me }`; search, filters and sorting all run in the client over that list. While the window is open: live `'add'` / `'set'` / `'del'` per offer (with a running change number `v`), `'delta'` on reopen. Closing sends `op: 'close'` (no more live changes; the list stays in memory, getting stale).
+- Offer: `id`, `p` (price **per piece**, Yang), `s` (seller's character id), `sn` (seller's name), `e` (end time, ms; the client keeps a clock skew), `it` (the item as the game stores it: `v` vnum, `c` count, `a` bonuses `[[type, value], ...]`, plus rarity / sockets / quality fields, see `ItemInstance.from` in `js/game/items.js`). Item names come from `DB.items[v]` (game data).
+- The page keeps it at `window.game.ui.auction.offers` (a Map id -> offer), `.ver` = change number.
+- `op: 'me'`: your own Abholfach (`g` Yang, `it` items) and the history of your own offers, sales and purchases. `op: 'box'` at every login: what waits in the Abholfach. **No market-wide sale history**: past sale prices of others aren't sent, only the offers up right now.
+- Actions (not to be sent by our tools): `buy` `{ id, n, p, v }`, `list`, `cancel`, `take`.
+
 ## Things to keep in mind
 - Page CSP: `script-src 'self'` (+ hCaptcha), `style-src 'unsafe-inline'` allowed. MV3 content scripts in `world: "MAIN"` still run.
 - The page reports its JS errors to the server (`js/net/oops.js`), filtering extension / userscript errors as noise (`js/net/errnoise.js`). Our scripts never throw into the page anyway.
