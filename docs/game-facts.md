@@ -17,7 +17,7 @@ Read from the game's own client code (projectidle.eu, 2026-12-06, logged out). T
 - Map key per channel: `name` for channel 1, `name#cN` for channel N (`name#c1` = exactly channel 1).
 - Set in `js/main.js` on 'enter': `game.channel = m.ch || 0`.
 - Channel window (`js/ui/channel.js`): asks the server with `{ t: 'chs' }`, gets `{ ch, list: [[channel, load], ...], group, wait, pvpWait }` (`wait` = seconds until the next hop). No boss info for any channel; changing = `{ t: 'channel', ch }`.
-- Channel hop cooldown: the client default `hop: 60` s, but Mew sees **20 s** live (server setting). You land on the same spot.
+- Channel hop cooldown: the client default `hop: 60` s, but the user sees **20 s** live (server setting). You land on the same spot.
 
 ## What the page knows (`window.game`, `js/game/game.js`, `js/game/remote.js`)
 - `window.game` is global (`main.js`: `window.game = game`), created after login (`loadWorld`).
@@ -36,7 +36,7 @@ Read from the game's own client code (projectidle.eu, 2026-12-06, logged out). T
 - `op: 'me'`: your own Abholfach (`g` Yang, `it` items) and the history of your own offers, sales and purchases. `op: 'box'` at every login: what waits in the Abholfach. **No market-wide sale history**: past sale prices of others aren't sent, only the offers up right now.
 - Live changes: `add` `{ o: offer }`; `set` `{ id, c }` = the offer's count went down = **someone bought (old - new) pieces at `p`** (a sure sale); `del` `{ id }` = gone: bought out, taken back, ran out or removed by the team (not told which; before `e` it's a buy-out or a take-back).
 - Own history `me.h`: rows `[t, kind, vnum, count, yang, who]`, kind = `sold` (to who) / `buy` (from who) / `list` / `cancel` / `back` (ran out) / `team`. Comes with `all` / `delta` / `me`.
-- Actions (PI Market sends them on Mew's click; the boss timer never): the window's `send(o)` = `game.net.send({ t: 'auc', npc: npc.vid, ...o })`. `buy {id, n, p, v}` (the server compares item and price), `list {loc, v, n, p, d}` (`loc` = bag index or `[category, index]` of the special inventory, `game.player.inv.at(loc)`; `d` = days, the number 1 / 3 / 7 (makeSelect's `value` is the option value itself, a number; a string failed live), default 3), `cancel {id}` (fee not refunded; the item to the bag, the Abholfach without room), `take {}` (Abholfach).
+- Actions (the boss timer never sends any): the window's `send(o)` = `game.net.send({ t: 'auc', npc: npc.vid, ...o })`. `buy {id, n, p, v}` (the server compares item and price), `list {loc, v, n, p, d}` (`loc` = bag index or `[category, index]` of the special inventory, `game.player.inv.at(loc)`; `d` = days, the number 1 / 3 / 7 (makeSelect's `value` is the option value itself, a number; a string failed live), default 3), `cancel {id}` (fee not refunded; the item to the bag, the Abholfach without room), `take {}` (Abholfach).
 - Answers: `auc` `{op:'done', a:'list'|'buy'}`, `{op:'far'}` (too far: the window closes); refusals come as `{t:'err', text}` (main.js shows them in chat), no request id. `game.net.on(type, fn)` subscribes (returns the unsubscribe), `game.net.wait(...types)`.
 - The window's own checks (js/ui/auction.js `buy`, `sellState`): `auctionCfg.on`, own offer (`o.s === game.player.save.id`), Yang debt (`hasDebt`, js/game/debt.js) locks buying, total ≤ `game.player.gold`; listing: `listError(it)`, `isPreDebtItem`, places `auctionCfg.slots` (+ VIP), total ≤ `AUCTION_MAX_PRICE` (5kkk), fee ≤ gold (in debt the fee goes on the debt). VIP: own fee / tax rates (`ui.auction.vip`, `feePct`, `taxPct`).
 

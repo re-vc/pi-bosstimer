@@ -1,5 +1,5 @@
 // A tiny static server for tools/harness.html: node tools/serve.js [port]  ->  http://localhost:18765/tools/harness.html
-// (8765 is taken on Mew's PC)
+// (8765 is taken on the user's PC)
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
