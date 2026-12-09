@@ -40,6 +40,10 @@ Read from the game's own client code (projectidle.eu, 2026-12-06, logged out). T
 - Answers: `auc` `{op:'done', a:'list'|'buy'}`, `{op:'far'}` (too far: the window closes); refusals come as `{t:'err', text}` (main.js shows them in chat), no request id. `game.net.on(type, fn)` subscribes (returns the unsubscribe), `game.net.wait(...types)`.
 - The window's own checks (js/ui/auction.js `buy`, `sellState`): `auctionCfg.on`, own offer (`o.s === game.player.save.id`), Yang debt (`hasDebt`, js/game/debt.js) locks buying, total ≤ `game.player.gold`; listing: `listError(it)`, `isPreDebtItem`, places `auctionCfg.slots` (+ VIP), total ≤ `AUCTION_MAX_PRICE` (5kkk), fee ≤ gold (in debt the fee goes on the debt). VIP: own fee / tax rates (`ui.auction.vip`, `feePct`, `taxPct`).
 
+## Private messages (Messenger): `js/ui/messenger.js`, `js/ui/friends.js`
+- The friend window's Messenger is `game.ui.friends.ms`; it sends `game.net.send({ t: 'pm', ...o })`. Ops out: `convs` (the list), `open {id | name}` (history), `more {id, before}`, `read {id}`, `typing {id}`, `send {to: character id, text (max 500), items?, k}` (k = its counter `ms.k`), `clear {id}`. Whispers of the chat (/w Name) land there too.
+- In (net `pm`): `convs {l: [{id, name, u, t, l}]}`, `hist {id, who, m: [...], more, seen, older}`, `msg {id (the other character), who, m: {f (from id), x (text), t, n, it}, k (yours, on your own), off (not online), via}`, `seen`, `typing`, `cleared`, `err {text, k}`. Web links only from the team / mentors (server refuses others).
+
 ## Things to keep in mind
 - Page CSP: `script-src 'self'` (+ hCaptcha), `style-src 'unsafe-inline'` allowed. MV3 content scripts in `world: "MAIN"` still run.
 - The page reports its JS errors to the server (`js/net/oops.js`), filtering extension / userscript errors as noise (`js/net/errnoise.js`). Our scripts never throw into the page anyway.
