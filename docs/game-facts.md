@@ -68,6 +68,15 @@ Read from the game's own client code (projectidle.eu, 2026-12-06, logged out). T
 - The team's panel has a review list "Werbe-Farmen, Bot-Programme und auffällige Handelsgruppen" (`Handelsgruppe um {0}`): trading groups get looked at. Two accounts in one window is an official feature (two-account view), so trading between them is normal play, but many automatic trades between the same two may land on that list.
 - Position / place of the own character: `game.player.x`, `.y` (metres), `game.player.vid`, `game.mapName`, `game.channel`; another player in view: an entity with `kind 'pc'` and `name` in `game.byVid` (`ui/chatname.js inView`).
 
+## Translations (`data/lang/`; read 2026-12-11)
+- German is the source: `data/items.json` (`{vnum: {name, ...}}`, 1.8 MB) and `data/locale.json` (TOOLTIP_* texts). There is no `data/lang/de/`.
+- Other languages (en, pl, cs, hu, it, pt, ro, tr): `data/lang/<l>/ui.json` (German text -> translation, ~14.7k keys, a key may start with "Context::"; `{n}` placeholders) and `data/lang/<l>/game.json` (`items` by vnum, `locale` with TOOLTIP_* bonus texts using %d, plus mobs, itemdesc, skills). Static files, no-cache + etag; not fetchable from other origins (CORS).
+- Bonus names: `js/game/applies.js` builds them from `TOOLTIP_APPLY_*` / other `TOOLTIP_*` keys.
+
+## Item quality (`js/game/brewq.js`, `itemfx.js`, `actions.js`; read 2026-12-10/11)
+- Stored on the piece. Items with quality: grilled fish 27863-27884, the Taus, and the four brewed potions 27003 / 27006 / 27102 / 27105 (usual Lebens- / Manatränke count as 40 % by the game's rule).
+- Effect: Lebens- / Manatrank heal by quality (40 % = 40 %); buffs scale strength and duration, so the effect is quality² (75 % = 56 %).
+
 ## Things to keep in mind
 - Page CSP: `script-src 'self'` (+ hCaptcha), `style-src 'unsafe-inline'` allowed. MV3 content scripts in `world: "MAIN"` still run.
 - The page reports its JS errors to the server (`js/net/oops.js`), filtering extension / userscript errors as noise (`js/net/errnoise.js`). Our scripts never throw into the page anyway.
