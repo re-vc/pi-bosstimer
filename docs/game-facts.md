@@ -18,6 +18,9 @@ Read from the game's own client code (projectidle.eu, 2026-12-06, logged out). T
 - Set in `js/main.js` on 'enter': `game.channel = m.ch || 0`.
 - Channel window (`js/ui/channel.js`): asks the server with `{ t: 'chs' }`, gets `{ ch, list: [[channel, load], ...], group, wait, pvpWait }` (`wait` = seconds until the next hop). No boss info for any channel; changing = `{ t: 'channel', ch }`.
 - Channel hop cooldown: the client default `hop: 60` s, but the user sees **20 s** live (server setting). You land on the same spot.
+- Switching by script (PI Market's channel switch, 2026-12-15, from the client source): `game.net.send({ t: 'chs' })` -> one `'chs'` answer; then `game.net.send({ t: 'channel', ch })` = the button "Wechseln" (`ChannelWindow.go`). The server checks everything again; a refusal comes as net `'err'` `{ text }` (shown in the chat), success as a new net `'enter'` with `ch`.
+- After `'enter'` (`main.js enterWorld`): `game.entering` true until the entry is done, the loading screen (`#loading`, text "Reise...", `.hidden` / `.out` when gone) shows even on the same map and hides after the first snapshot (`game.firstView`, at most 8 s). The server closed the auction window / Lager with the change; `game.channel` is set early in `enterWorld`, so wait for `!game.entering` and the loading screen gone before acting.
+- The window's buttons are off while `wait` > 0, for PvP during `pvpWait`, and for a full channel (load 2) unless the own group is there or the player is a team member. From GLOBAL (99) there's no switching.
 
 ## What the page knows (`window.game`, `js/game/game.js`, `js/game/remote.js`)
 - `window.game` is global (`main.js`: `window.game = game`), created after login (`loadWorld`).
