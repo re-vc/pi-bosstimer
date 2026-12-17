@@ -1,28 +1,57 @@
 {
   "manifest_version": 3,
   "name": "PI Boss Timer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Respawn timers for the field bosses of Sand des Leidens and Sommerinsel in Project Idle, per channel. Starts by itself for the channel you're on.",
   "homepage_url": "https://github.com/re-vc/pi-bosstimer",
-  "permissions": ["storage", "alarms", "scripting"],
-  "host_permissions": ["https://projectidle.eu/*", "https://www.projectidle.eu/*"],
-  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
-  "background": { "service_worker": "bg.js" },
+  "permissions": [
+    "storage",
+    "alarms",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://projectidle.eu/*",
+    "https://www.projectidle.eu/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "bg.js"
+  },
   "action": {
     "default_title": "PI Boss Timer",
     "default_popup": "popup.html",
-    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" }
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
   },
   "content_scripts": [
     {
-      "matches": ["https://projectidle.eu/play*", "https://www.projectidle.eu/play*"],
-      "js": ["watch.js"],
+      "matches": [
+        "https://projectidle.eu/play*",
+        "https://www.projectidle.eu/play*"
+      ],
+      "js": [
+        "watch.js"
+      ],
       "world": "MAIN",
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://projectidle.eu/play*", "https://www.projectidle.eu/play*"],
-      "js": ["timers.js", "grid.js", "overlay.js"],
+      "matches": [
+        "https://projectidle.eu/play*",
+        "https://www.projectidle.eu/play*"
+      ],
+      "js": [
+        "timers.js",
+        "grid.js",
+        "overlay.js"
+      ],
       "run_at": "document_idle"
     }
   ]
