@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "pbt-harness", "runtimeExecutable": "node", "runtimeArgs": ["tools/serve.js"], "port": 18765 }
+  ]
+}

@@ -3,14 +3,26 @@
 (function (root) {
   'use strict';
 
-  // Sand des Leidens and its three field bosses (game/plechimobs.js of the game client, docs/game-facts.md)
-  const MAP = 'plechito_desert_map_01';
-  const BOSSES = [
-    { vnum: 4136, short: 'Wüste', name: 'Wüstenkreatur' },
-    { vnum: 4137, short: 'Naga', name: 'Brutale uralte Naga' },
-    { vnum: 4138, short: 'Anubis', name: 'Schatten des Anubis' },
+  // the maps with field bosses and their bosses (game/areamaps.js AREA_MAPS .bosses, names from game/plechimobs.js of the
+  // game client, docs/game-facts.md). A vnum belongs to one map only, so cells / spots / the log stay keyed by vnum.
+  // respawnS: the map's own respawn when known (else settings.respawnS); watch.js has the same keys and vnums (a test checks)
+  const MAPS = [
+    { key: 'plechito_desert_map_01', name: 'Sand des Leidens', bosses: [
+      { vnum: 4136, short: 'Wüste', name: 'Wüstenkreatur' },
+      { vnum: 4137, short: 'Naga', name: 'Brutale uralte Naga' },
+      { vnum: 4138, short: 'Anubis', name: 'Schatten des Anubis' },
+    ] },
+    { key: 'plechi_summer2018', name: 'Sommerinsel', bosses: [
+      { vnum: 4463, short: 'Insel', name: 'Herrscher der Insel' },
+      { vnum: 987, short: 'Pirat', name: 'Piratenherrscher' },
+      { vnum: 4476, short: 'Tiefe', name: 'Herrscher der Tiefe' },
+    ] },
   ];
+  for (const m of MAPS) for (const b of m.bosses) b.map = m.key;
+  const BOSSES = MAPS.flatMap(m => m.bosses);
   const VNUMS = BOSSES.map(b => b.vnum);
+  // the first map (the only one before Sommerinsel came)
+  const MAP = MAPS[0].key;
   // game.channel: 1..8, the PvP channel is 25 (game/channels.js CH_PVP)
   const PVP = 25;
   const CHANNELS = [1, 2, 3, 4, 5, 6, 7, 8, PVP];
@@ -34,7 +46,11 @@
   const EVENTS_MAX = 30;
 
   const key = (ch, vnum) => `${ch}:${vnum}`;
-  const isBossMap = map => typeof map === 'string' && (map === MAP || map.startsWith(MAP + '#'));
+  // the map entry of a game map name ('name' or 'name#cN'), else null
+  const mapOf = name => (typeof name === 'string' && MAPS.find(m => name === m.key || name.startsWith(m.key + '#'))) || null;
+  const mapByKey = k => MAPS.find(m => m.key === k) || null;
+  const isBossMap = name => !!mapOf(name);
+  const bossOf = vnum => BOSSES.find(b => b.vnum === vnum) || null;
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const half = v => Math.round(v * 2) / 2;
 
@@ -62,7 +78,7 @@
     };
   }
 
-  const respawnMs = state => (state.settings?.respawnS ?? DEFAULTS.respawnS) * 1000;
+  const respawnMs = (state, vnum) => (mapByKey(bossOf(vnum)?.map)?.respawnS ?? state.settings?.respawnS ?? DEFAULTS.respawnS) * 1000;
 
   // ---------------------------------------------------------------- changes (they change state, return true if anything changed)
 
@@ -101,7 +117,7 @@
     const k = key(ch, vnum), c = state.cells[k];
     if (c && c.st !== 'up') {
       // a running timer (known kill or an earlier miss) stays
-      const end = c.at + respawnMs(state);
+      const end = c.at + respawnMs(state, vnum);
       if (t < end + DUE_GRACE_MS) return false;
     }
     state.cells[k] = { st: 'missed', at: t };
@@ -118,9 +134,14 @@
     return true;
   }
 
-  function resetAll(state) {
-    const had = Object.keys(state.cells).length > 0;
-    state.cells = {};
+  // every timer, or only those of one map (its key)
+  function resetAll(state, mapKey = null) {
+    let had = false;
+    for (const k of Object.keys(state.cells)) {
+      if (mapKey && bossOf(Number(k.split(':')[1]))?.map !== mapKey) continue;
+      delete state.cells[k];
+      had = true;
+    }
     return had;
   }
 
@@ -140,7 +161,7 @@
     const c = state.cells[key(ch, vnum)];
     if (!c) return { kind: 'unknown', left: 0, text: '–' };
     if (c.st === 'up') return { kind: 'up', left: 0, text: 'UP', at: c.at };
-    const left = Math.ceil((c.at + respawnMs(state) - now) / 1000);
+    const left = Math.ceil((c.at + respawnMs(state, vnum) - now) / 1000);
     if (left <= 0) return { kind: 'due', left: 0, text: 'UP', src: c.src || 'missed', at: c.at };
     const text = fmt(left);
     if (c.st === 'missed') return { kind: 'bound', left, text: '≤' + text, src: 'missed', at: c.at };
@@ -180,22 +201,23 @@
     return '﻿' + rows.map(r => r.map(c => csvCell(c, sep)).join(sep)).join('\r\n') + '\r\n';
   }
 
-  const bossName = vnum => BOSSES.find(b => b.vnum === vnum)?.name ?? String(vnum);
+  const bossName = vnum => bossOf(vnum)?.name ?? String(vnum);
+  const mapName = vnum => mapByKey(bossOf(vnum)?.map)?.name ?? '';
   const HOW = { auto: 'Seen dying', manual: 'Entered by hand', missed: 'Missing at its spot' };
 
   // the timers right now: one line per channel and boss
   function timersRows(state, now) {
-    const rows = [['Channel', 'Boss', 'Status', 'Back in (s)', 'Back at', 'Killed at', 'How we know', 'Seen alive at']];
-    const rs = respawnMs(state);
-    for (const ch of CHANNELS) {
-      for (const b of BOSSES) {
+    const rows = [['Map', 'Channel', 'Boss', 'Status', 'Back in (s)', 'Back at', 'Killed at', 'How we know', 'Seen alive at']];
+    for (const m of MAPS) for (const ch of CHANNELS) {
+      for (const b of m.bosses) {
+        const rs = respawnMs(state, b.vnum);
         const c = state.cells[key(ch, b.vnum)], v = cellView(state, ch, b.vnum, now);
         const back = c && c.st !== 'up' ? c.at + rs : null;
         const status = {
           unknown: 'Unknown', up: 'Up', due: 'Up (timer ran out)', count: 'Down', bound: 'Down (back by "Back at" at the latest)',
         }[v.kind];
         rows.push([
-          chLabel(ch), b.name, status,
+          m.name, chLabel(ch), b.name, status,
           v.kind === 'count' || v.kind === 'bound' ? v.left : '',
           back != null ? fmtDate(back) : '',
           c && c.st === 'down' ? fmtDate(c.at) : '',
@@ -209,10 +231,9 @@
 
   // every kill in the log, newest first
   function logRows(state) {
-    const rs = respawnMs(state);
-    const rows = [['Killed at', 'Channel', 'Boss', 'How we know', 'Back at']];
+    const rows = [['Killed at', 'Map', 'Channel', 'Boss', 'How we know', 'Back at']];
     for (const l of [...(state.log || [])].sort((a, b) => b.at - a.at)) {
-      rows.push([fmtDate(l.at), chLabel(l.ch), bossName(l.vnum), HOW[l.src] || l.src, fmtDate(l.at + rs)]);
+      rows.push([fmtDate(l.at), mapName(l.vnum), chLabel(l.ch), bossName(l.vnum), HOW[l.src] || l.src, fmtDate(l.at + respawnMs(state, l.vnum))]);
     }
     return rows;
   }
@@ -230,7 +251,7 @@
   // far = the farthest entity from the player right now (the view range is learned from it)
   function createTracker() {
     return {
-      map: null, ch: null, arrivedAt: 0, lastCh: null, hopAt: 0, prev: new Map(), missSince: new Map(),
+      map: null, ch: null, arrivedAt: 0, lastCh: null, lastMap: null, hopAt: 0, prev: new Map(), missSince: new Map(),
       // what happened and why, newest last: { t, ch, vnum, what, why } (the panel's log)
       events: [],
 
@@ -241,7 +262,8 @@
 
       // returns true if state changed (save it)
       observe(state, obs, now) {
-        if (!obs || obs.loading || !obs.me || !isBossMap(obs.map) || !CHANNELS.includes(obs.ch)) {
+        const m = obs && mapOf(obs.map);
+        if (!obs || obs.loading || !obs.me || !m || !CHANNELS.includes(obs.ch)) {
           this.ch = null;
           this.prev = new Map();
           this.missSince = new Map();
@@ -249,8 +271,9 @@
         }
         let changed = false;
         if (obs.ch !== this.ch || obs.map !== this.map) {
-          if (this.lastCh != null && this.lastCh !== obs.ch) this.hopAt = now;
-          this.map = obs.map; this.ch = obs.ch; this.lastCh = obs.ch;
+          // a channel hop = same map, other channel (travelling to another map isn't one)
+          if (this.lastCh != null && this.lastCh !== obs.ch && this.lastMap === m.key) this.hopAt = now;
+          this.map = obs.map; this.ch = obs.ch; this.lastCh = obs.ch; this.lastMap = m.key;
           this.arrivedAt = now;
           this.prev = new Map();
           this.missSince = new Map();
@@ -259,10 +282,11 @@
         if (here < ARRIVE_IGNORE_MS) return false;
         const settled = here >= ARRIVE_GRACE_MS;
         const seenDist = state.seenDist || (state.seenDist = {});
+        const vnums = m.bosses.map(b => b.vnum);
 
         const seen = new Set();
         for (const b of obs.bosses || []) {
-          if (!VNUMS.includes(b.vnum)) continue;
+          if (!vnums.includes(b.vnum)) continue;
           seen.add(b.vnum);
           this.missSince.delete(b.vnum);
           const prev = this.prev.get(b.vnum);
@@ -285,7 +309,7 @@
           this.prev.set(b.vnum, { dead });
         }
 
-        for (const vnum of VNUMS) {
+        for (const vnum of vnums) {
           if (seen.has(vnum)) continue;
           this.prev.delete(vnum);
           const spot = state.spots[vnum], far = seenDist[vnum] || 0;
@@ -323,7 +347,7 @@
   }
 
   const api = {
-    MAP, BOSSES, VNUMS, PVP, CHANNELS, DEFAULTS, ARRIVE_IGNORE_MS, ARRIVE_GRACE_MS, MISS_HOLD_MS, DUE_GRACE_MS,
+    MAPS, MAP, BOSSES, VNUMS, mapOf, mapByKey, bossOf, PVP, CHANNELS, DEFAULTS, ARRIVE_IGNORE_MS, ARRIVE_GRACE_MS, MISS_HOLD_MS, DUE_GRACE_MS,
     SEEN_SHARE, MIN_SEEN, EVENTS_MAX,
     chLabel, key, isBossMap, emptyState, normalize, kill, seenAlive, missed, reset, resetAll, action,
     cellView, fmt, createTracker, learnSpot,

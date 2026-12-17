@@ -9,6 +9,13 @@ Read from the game's own client code (projectidle.eu, 2026-12-06, logged out). T
   - **4137** `plechi_desert_boss2`, BOSS, Lv 94: Brutale uralte Naga / Brutal Ancient Naga
   - **4138** `plechi_desert_boss3`, BOSS, Lv 97: Schatten des Anubis / Shade of Anubis
 - Not these: 4135 "Kreatur des Anubis" (a normal S_KNIGHT mob), 4157 "Anubis" (dungeon boss in the Pyramide des Anubis).
+- **Sommerinsel** (read 2026-12-17 in `js/game/areamaps.js` AREA_MAPS, `js/game/mapcfg.js`): map key `plechi_summer2018`, level 100-110 (Sand des Leidens is now 90-100, Tal des Todes `plechito_halloween2020_map` 110-120 with bosses 4326 / 4430 / 4431). Field bosses (`AREA_MAPS[map].bosses`, vnum: level there; names from plechimobs.js):
+  - **4463** `plechi_summer2018_boss`, Lv 105: Herrscher der Insel / Ruler of the Island
+  - **987** `plechi_underwater_pirateboss`, Lv 108: Piratenherrscher / Pirate Overlord
+  - **4476** `plechi_deepunder_boss`, Lv 110: Herrscher der Tiefe / Ruler of the Deep
+  - Not these: 9217 Versunkener Altar (NPC), the Sommer-Dungeon `plechi_summer2019_dungeon` (its own map).
+  - Respawn not known yet (per map + boss from the server's 'wiki' message); the timer assumes 10 min like the desert.
+- Field bosses of each map in one place: `areamaps.js fieldBosses(map)`; the desert's levels there are 95 / 98 / 100 now.
 - Respawn: the in-game wiki says "Wiederkehr: 10 Min." for field bosses (`js/game/wiki.js respawnText`, data from the server's 'wiki' message, `w.respawn[map][vnum]` in seconds).
 
 ## Channels (`js/game/channels.js`)

@@ -12,7 +12,8 @@
   for (const old of document.querySelectorAll('#pbt-host')) old.remove();
 
   let state = P.emptyState();
-  let loaded = false, curCh = null, saving = false, again = false, gone = false, update = null;
+  // here: the key of the boss map the player is on (null elsewhere); the panel shows it by itself when it changes
+  let loaded = false, curCh = null, here = null, saving = false, again = false, gone = false, update = null;
   const tracker = P.createTracker();
   const alive = () => { try { return !gone && !!chrome.runtime?.id; } catch { return false; } };
 
@@ -73,7 +74,7 @@
   const panel = shadow.querySelector('.panel'), bar = shadow.querySelector('.bar'), hopEl = shadow.querySelector('.hop');
   const foldBt = shadow.querySelector('.foldbt'), logBt = shadow.querySelector('.logbt');
   const missBox = shadow.querySelector('.miss'), evsEl = shadow.querySelector('.evs'), updEl = shadow.querySelector('.upd');
-  const grid = P.createGrid(shadow.querySelector('.body'), onAction);
+  const grid = P.createGrid(shadow.querySelector('.body'), onAction, () => saveUi());
 
   // clicks on the panel never reach the game (it would walk there)
   for (const t of ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel', 'touchstart'])
@@ -90,6 +91,7 @@
       host.style.top = clamp(ui.y, 0, innerHeight - 30) + 'px';
       host.style.right = 'auto';
     }
+    if (ui.map) grid.setMap(ui.map);
     panel.classList.toggle('folded', !!ui.folded);
     panel.classList.toggle('showlog', !!ui.log);
     foldBt.textContent = ui.folded ? '+' : '–';
@@ -97,7 +99,7 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   function saveUi() {
     const r = host.getBoundingClientRect();
-    store.set({ pbtUi: { x: Math.round(r.left), y: Math.round(r.top), folded: panel.classList.contains('folded'), log: panel.classList.contains('showlog') } });
+    store.set({ pbtUi: { x: Math.round(r.left), y: Math.round(r.top), folded: panel.classList.contains('folded'), log: panel.classList.contains('showlog'), map: grid.map } });
   }
 
   foldBt.addEventListener('click', e => {
@@ -142,11 +144,11 @@
   function onAction(ch, vnum, act) {
     if (!loaded) return;
     const now = Date.now();
-    const changed = act === 'resetAll' ? P.resetAll(state) : P.action(state, ch, vnum, act, now);
+    const changed = act === 'resetAll' ? P.resetAll(state, vnum) : P.action(state, ch, vnum, act, now);
     if (!changed) return;
-    const what = act === 'resetAll' ? ['reset', 'all timers, by hand'] : act === 'reset' ? ['reset', 'by hand']
+    const what = act === 'resetAll' ? ['reset', `all timers of ${P.mapByKey(vnum)?.name}, by hand`] : act === 'reset' ? ['reset', 'by hand']
       : act === 'kill' ? ['killed', 'entered by hand'] : ['killed', `entered by hand, ${act.slice(4)} min ago`];
-    tracker.note(now, ch, vnum, what[0], what[1]);
+    tracker.note(now, ch, act === 'resetAll' ? null : vnum, what[0], what[1]);
     save();
     draw();
   }
@@ -176,7 +178,14 @@
     if (!loaded || !alive()) return;
     let obs;
     try { obs = JSON.parse(e.detail); } catch { return; }
-    curCh = obs && P.isBossMap(obs.map) && P.CHANNELS.includes(obs.ch) ? obs.ch : null;
+    const m = obs && P.CHANNELS.includes(obs.ch) ? P.mapOf(obs.map) : null;
+    curCh = m ? obs.ch : null;
+    // arriving on a boss map shows its tab (a tab picked by hand stays until the next arrival)
+    if ((m?.key ?? null) !== here) {
+      here = m?.key ?? null;
+      if (here && grid.map !== here) { grid.setMap(here); saveUi(); }
+      draw();
+    }
     if (tracker.observe(state, obs, Date.now())) { save(); draw(); }
   }
 
@@ -198,9 +207,9 @@
     const ready = !!(update && update.ready);
     updEl.classList.toggle('on', ready);
     updEl.title = ready ? `Version ${update.latest} is out (you have ${chrome.runtime.getManifest().version}). Run "Update PI Boss Timer" on your desktop.` : '';
-    grid.update(state, now, curCh);
+    grid.update(state, now, curCh, here);
     const left = tracker.hopLeft(state, now);
-    hopEl.textContent = curCh == null ? 'not on Sand des Leidens' : left > 0 ? `hop in ${left}s` : `${P.chLabel(curCh)} · hop ok`;
+    hopEl.textContent = curCh == null ? 'not on a boss map' : left > 0 ? `hop in ${left}s` : `${P.chLabel(curCh)} · hop ok`;
     hopEl.classList.toggle('wait', left > 0);
     drawLog();
   }

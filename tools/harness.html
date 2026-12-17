@@ -16,6 +16,8 @@
   <button data-a="hop">Hop to next channel</button>
   <button data-a="away">Leave the map</button>
   <button data-a="back">Back on the map</button>
+  <button data-a="isle">Travel to Sommerinsel</button>
+  <button data-a="desert">Travel to Sand des Leidens</button>
 </div>
 <div id="bosses"></div>
 <pre id="log"></pre>
@@ -45,21 +47,25 @@
 const CHS = [1, 2, 3, 4, 5, 6, 7, 8, 25];
 const player = { x: 100, y: 100, kind: 'pc' };
 const mob = (vnum, x, y) => ({ kind: 'mob', vnum, x, y, hp: 5000, maxHp: 5000, dead: false });
-// per channel: which bosses are alive there (true) / gone (false)
-const world = Object.fromEntries(CHS.map(c => [c, { 4136: true, 4137: c % 2 === 1, 4138: true }]));
-const pos = { 4136: [112, 100], 4137: [100, 118], 4138: [90, 92] };
-window.game = { mapName: 'plechito_desert_map_01', channel: 1, loading: false, player, entities: [], net: { ws: null } };
+// the two boss maps; per channel: which bosses are alive there (true) / gone (false)
+const MAPV = { plechito_desert_map_01: [4136, 4137, 4138], plechi_summer2018: [4463, 987, 4476] };
+const BOSSV = Object.values(MAPV).flat();
+const world = Object.fromEntries(CHS.map(c => [c, { 4136: true, 4137: c % 2 === 1, 4138: true, 4463: true, 987: c % 3 === 0, 4476: true }]));
+const pos = { 4136: [112, 100], 4137: [100, 118], 4138: [90, 92], 4463: [112, 100], 987: [100, 118], 4476: [90, 92] };
+let onMap = 'plechito_desert_map_01';
+window.game = { mapName: onMap, channel: 1, loading: false, player, entities: [], net: { ws: null } };
 function build() {
   const g = window.game, w = world[g.channel];
+  g.mapName = g.channel === 1 ? onMap : `${onMap}#c${g.channel}`;
   g.entities = [player, mob(101, 130, 100), mob(102, 70, 70)];   // two normal mobs, the farthest ~42 m
-  for (const v of [4136, 4137, 4138]) if (w[v]) g.entities.push(mob(v, ...pos[v]));
+  for (const v of MAPV[onMap]) if (w[v]) g.entities.push(mob(v, ...pos[v]));
   render();
 }
 function render() {
-  document.getElementById('ch').textContent = game.channel === 25 ? 'PvP' : 'CH' + game.channel;
+  document.getElementById('ch').textContent = (game.channel === 25 ? 'PvP' : 'CH' + game.channel) + ' · ' + game.mapName;
   const box = document.getElementById('bosses');
   box.innerHTML = '';
-  for (const e of game.entities.filter(e => [4136, 4137, 4138].includes(e.vnum))) {
+  for (const e of game.entities.filter(e => BOSSV.includes(e.vnum))) {
     const b = document.createElement('button');
     b.textContent = `kill ${e.vnum}${e.dead ? ' (dead)' : ''}`;
     b.onclick = () => {
@@ -77,7 +83,11 @@ document.body.addEventListener('click', ev => {
     setTimeout(() => { game.channel = CHS[(CHS.indexOf(game.channel) + 1) % CHS.length]; game.loading = false; build(); }, 600);
   }
   if (a === 'away') { game.mapName = 'metin2_map_a1'; game.entities = [player]; render(); }
-  if (a === 'back') { game.mapName = 'plechito_desert_map_01'; build(); }
+  if (a === 'back') build();
+  if (a === 'isle' || a === 'desert') {
+    game.loading = true; game.entities = [player];
+    setTimeout(() => { onMap = a === 'isle' ? 'plechi_summer2018' : 'plechito_desert_map_01'; game.loading = false; build(); }, 600);
+  }
 });
 build();
 setInterval(() => { document.getElementById('log').textContent = JSON.stringify(window.__store.pbt || {}, null, 1); }, 1000);

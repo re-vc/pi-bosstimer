@@ -7,10 +7,17 @@
   document.head.appendChild(style);
 
   let state = P.emptyState(), loaded = false;
-  const grid = P.createGrid(document.getElementById('grid'), onAction);
+  // the map tab picked last in the popup comes back next time ('pbtPopupMap')
+  const grid = P.createGrid(document.getElementById('grid'), onAction, k => store.set({ pbtPopupMap: k }));
   const store = chrome.storage.local;
 
-  store.get(['pbt', 'pbtUpdate'], r => { state = P.normalize(r.pbt); loaded = true; draw(); showVersion(r.pbtUpdate); });
+  store.get(['pbt', 'pbtUpdate', 'pbtPopupMap'], r => {
+    state = P.normalize(r.pbt);
+    loaded = true;
+    if (r.pbtPopupMap) grid.setMap(r.pbtPopupMap);
+    draw();
+    showVersion(r.pbtUpdate);
+  });
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== 'local') return;
     if (ch.pbt) { state = P.normalize(ch.pbt.newValue); draw(); }
@@ -39,7 +46,7 @@
 
   function onAction(ch, vnum, act) {
     if (!loaded) return;
-    const changed = act === 'resetAll' ? P.resetAll(state) : P.action(state, ch, vnum, act, Date.now());
+    const changed = act === 'resetAll' ? P.resetAll(state, vnum) : P.action(state, ch, vnum, act, Date.now());
     if (changed) { store.set({ pbt: state }); draw(); }
   }
 

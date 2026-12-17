@@ -27,6 +27,10 @@
   .pbt button { font: inherit; color: #e8e2d4; background: #3a342c; border: 1px solid #5a5040; border-radius: 4px;
     padding: 2px 8px; cursor: pointer; text-align: left; white-space: nowrap; }
   .pbt button:hover { background: #4a4238; }
+  .pbt .tabs { display: flex; gap: 4px; margin: 0 2px 2px; }
+  .pbt .tabs button { flex: 1; text-align: center; padding: 1px 8px; color: #a59a82; background: #221f1b; border-color: #3a342c; }
+  .pbt .tabs button.on { color: #ffd479; background: #3a342c; border-color: #5a5040; }
+  .pbt .tabs button .here { color: #7ee08f; margin-left: 4px; font-size: 9px; vertical-align: 1px; }
   .pbt .foot .btns { display: flex; gap: 4px; }
   .pbt .foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 4px; color: #8a806e; font-size: 11px; }
   `;
@@ -37,28 +41,56 @@
     return m < 1 ? 'just now' : `${m} min ago`;
   };
 
-  // container: an element to draw into; onAction(ch, vnum, act) for a button ('kill', 'ago:5', 'reset', 'resetAll')
-  function createGrid(container, onAction) {
+  // container: an element to draw into; onAction(ch, vnum, act) for a button ('kill', 'ago:5', 'reset'), and
+  // onAction(null, mapKey, 'resetAll') for "Reset all" (the map shown). onPick(mapKey) when a map tab is clicked.
+  function createGrid(container, onAction, onPick = () => {}) {
     const wrap = document.createElement('div');
     wrap.className = 'pbt';
     wrap.style.position = 'relative';
-    const table = document.createElement('table');
-    const head = table.insertRow();
-    head.appendChild(Object.assign(document.createElement('th'), { className: 'ch' }));
-    for (const b of P.BOSSES) head.appendChild(Object.assign(document.createElement('th'), { textContent: b.short, title: b.name }));
-    const cells = new Map(), rows = new Map();
-    for (const ch of P.CHANNELS) {
-      const tr = table.insertRow();
-      rows.set(ch, tr);
-      tr.appendChild(Object.assign(document.createElement('th'), { className: 'ch', textContent: P.chLabel(ch) }));
-      for (const b of P.BOSSES) {
-        const td = tr.insertCell();
-        td.addEventListener('click', e => { e.stopPropagation(); closeMenu(); onAction(ch, b.vnum, 'kill'); });
-        td.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openMenu(td, ch, b); });
-        cells.set(P.key(ch, b.vnum), td);
-      }
+
+    // one tab per map; a green dot on the map you're on
+    const tabs = Object.assign(document.createElement('div'), { className: 'tabs' });
+    const tabBts = new Map();
+    for (const m of P.MAPS) {
+      const bt = Object.assign(document.createElement('button'), { textContent: m.name });
+      bt.addEventListener('click', e => { e.stopPropagation(); closeMenu(); setMap(m.key); onPick(m.key); });
+      tabBts.set(m.key, bt);
+      tabs.appendChild(bt);
     }
-    wrap.appendChild(table);
+    wrap.appendChild(tabs);
+
+    let map = P.MAPS[0], table = null;
+    const cells = new Map(), rows = new Map();
+    function build() {
+      cells.clear(); rows.clear();
+      const t = document.createElement('table');
+      const head = t.insertRow();
+      head.appendChild(Object.assign(document.createElement('th'), { className: 'ch' }));
+      for (const b of map.bosses) head.appendChild(Object.assign(document.createElement('th'), { textContent: b.short, title: b.name }));
+      for (const ch of P.CHANNELS) {
+        const tr = t.insertRow();
+        rows.set(ch, tr);
+        tr.appendChild(Object.assign(document.createElement('th'), { className: 'ch', textContent: P.chLabel(ch) }));
+        for (const b of map.bosses) {
+          const td = tr.insertCell();
+          td.addEventListener('click', e => { e.stopPropagation(); closeMenu(); onAction(ch, b.vnum, 'kill'); });
+          td.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openMenu(td, ch, b); });
+          cells.set(P.key(ch, b.vnum), td);
+        }
+      }
+      if (table) table.replaceWith(t); else tabs.after(t);
+      table = t;
+      for (const [k, bt] of tabBts) bt.classList.toggle('on', k === map.key);
+    }
+    // show a map (its key); nothing happens if it's shown already
+    function setMap(k) {
+      const m = P.mapByKey(k);
+      if (!m || (m === map && table)) return;
+      map = m;
+      build();
+      if (lastState) update(lastState, Date.now(), lastCh, lastHere);
+    }
+    build();
 
     const foot = document.createElement('div');
     foot.className = 'foot';
@@ -73,7 +105,7 @@
     let armed = 0;
     resetAll.addEventListener('click', e => {
       e.stopPropagation();
-      if (Date.now() - armed < 3000) { armed = 0; resetAll.textContent = 'Reset all'; onAction(null, null, 'resetAll'); return; }
+      if (Date.now() - armed < 3000) { armed = 0; resetAll.textContent = 'Reset all'; onAction(null, map.key, 'resetAll'); return; }
       armed = Date.now();
       resetAll.textContent = 'Sure?';
       setTimeout(() => { if (armed && Date.now() - armed >= 3000) { armed = 0; resetAll.textContent = 'Reset all'; } }, 3100);
@@ -138,13 +170,21 @@
       setTimeout(() => URL.revokeObjectURL(url), 10000);
     }
 
-    let lastState = null;
-    // draw the current state (called every second and after every change)
-    function update(state, now, curCh) {
-      lastState = state;
-      for (const ch of P.CHANNELS) rows.get(ch).classList.toggle('cur', ch === curCh);
+    let lastState = null, lastCh = null, lastHere = null;
+    // draw the current state (called every second and after every change); here = the key of the map the player is on
+    // (its channel curCh is highlighted when that map is shown)
+    function update(state, now, curCh, here = null) {
+      lastState = state; lastCh = curCh; lastHere = here;
+      for (const [k, bt] of tabBts) {
+        const on = k === here;
+        if (on !== !!bt.querySelector('.here')) {
+          bt.querySelector('.here')?.remove();
+          if (on) bt.appendChild(Object.assign(document.createElement('span'), { className: 'here', textContent: '●', title: "You're here" }));
+        }
+      }
+      for (const ch of P.CHANNELS) rows.get(ch).classList.toggle('cur', here === map.key && ch === curCh);
       for (const ch of P.CHANNELS) {
-        for (const b of P.BOSSES) {
+        for (const b of map.bosses) {
           const td = cells.get(P.key(ch, b.vnum)), v = P.cellView(state, ch, b.vnum, now);
           const cls = v.kind + (v.kind === 'count' && v.left <= SOON_S ? ' soon' : '');
           if (td.className !== cls) td.className = cls;
@@ -171,7 +211,7 @@
       }
     }
 
-    return { update, closeMenu, el: wrap };
+    return { update, closeMenu, setMap, get map() { return map.key; }, el: wrap };
   }
 
   root.PBT = Object.assign(root.PBT || {}, { GRID_CSS: CSS, createGrid });

@@ -8,12 +8,16 @@
   'use strict';
   // after an update bg.js puts a new copy into the open tab: the newest one runs, older ones stop
   const gen = (window.__pbtWatchGen = (window.__pbtWatchGen || 0) + 1);
-  const MAP = 'plechito_desert_map_01';
-  const VNUMS = new Set([4136, 4137, 4138]);
+  // the maps with field bosses -> their boss vnums (the same as MAPS in timers.js; tests/timers.test.js checks)
+  const MAPS = {
+    plechito_desert_map_01: [4136, 4137, 4138], // Sand des Leidens
+    plechi_summer2018: [4463, 987, 4476], // Sommerinsel
+  };
+  const VNUMS = new Set(Object.values(MAPS).flat());
   const MIN_GAP_MS = 200;
   let last = 0, ws = null;
 
-  const onMap = m => typeof m === 'string' && (m === MAP || m.startsWith(MAP + '#'));
+  const onMap = m => typeof m === 'string' && Object.keys(MAPS).some(k => m === k || m.startsWith(k + '#'));
 
   function read() {
     const g = window.game;

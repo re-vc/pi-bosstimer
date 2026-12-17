@@ -304,14 +304,21 @@ test('csv: dates in local time as YYYY-MM-DD HH:MM:SS', () => {
   assert.equal(P.fmtDate(undefined), '');
 });
 
-test('csv: timers table has a line for each channel and boss', () => {
+test('csv: timers table has a line for each map, channel and boss', () => {
   const s = P.emptyState();
   P.kill(s, 2, 4137, T0, 'auto');
   P.seenAlive(s, 1, 4136, T0);
   P.missed(s, 25, 4138, T0);
-  const rows = P.timersRows(s, T0 + 60_000);
-  assert.equal(rows.length, 1 + 27);
-  assert.deepEqual(rows[0], ['Channel', 'Boss', 'Status', 'Back in (s)', 'Back at', 'Killed at', 'How we know', 'Seen alive at']);
+  P.kill(s, 3, 987, T0, 'manual');
+  const all = P.timersRows(s, T0 + 60_000);
+  assert.equal(all.length, 1 + 2 * 27);
+  assert.deepEqual(all[0], ['Map', 'Channel', 'Boss', 'Status', 'Back in (s)', 'Back at', 'Killed at', 'How we know', 'Seen alive at']);
+  const pirat = all.find(r => r[0] === 'Sommerinsel' && r[1] === 'CH3' && r[2] === 'Piratenherrscher');
+  assert.equal(pirat[3], 'Down');
+  assert.equal(pirat[7], 'Entered by hand');
+  // the desert's lines, without the map column
+  const rows = all.filter(r => r[0] === 'Sand des Leidens').map(r => r.slice(1));
+  assert.equal(rows.length, 27);
   const naga2 = rows.find(r => r[0] === 'CH2' && r[1] === 'Brutale uralte Naga');
   assert.equal(naga2[2], 'Down');
   assert.equal(naga2[3], 540);
@@ -327,18 +334,91 @@ test('csv: timers table has a line for each channel and boss', () => {
   assert.equal(rows.find(r => r[0] === 'CH8')[2], 'Unknown');
 });
 
-test('csv: kill log newest first, file names with the time', () => {
+test('csv: kill log newest first with the map, file names with the time', () => {
   const s = P.emptyState();
   P.kill(s, 1, 4136, T0, 'auto');
   P.kill(s, 25, 4138, T0 + 1000, 'manual');
+  P.kill(s, 4, 4476, T0 + 2000, 'auto');
   const rows = P.logRows(s);
-  assert.deepEqual(rows[0], ['Killed at', 'Channel', 'Boss', 'How we know', 'Back at']);
-  assert.equal(rows[1][1], 'PvP');
-  assert.equal(rows[1][3], 'Entered by hand');
-  assert.equal(rows[2][2], 'Wüstenkreatur');
+  assert.deepEqual(rows[0], ['Killed at', 'Map', 'Channel', 'Boss', 'How we know', 'Back at']);
+  assert.deepEqual(rows[1].slice(1, 4), ['Sommerinsel', 'CH4', 'Herrscher der Tiefe']);
+  assert.equal(rows[2][2], 'PvP');
+  assert.equal(rows[2][4], 'Entered by hand');
+  assert.deepEqual(rows[3].slice(1, 4), ['Sand des Leidens', 'CH1', 'Wüstenkreatur']);
   const now = new Date(2026, 11, 6, 23, 41).getTime();
   const f = P.exportCsv(s, 'log', now, 'de-DE');
   assert.equal(f.name, 'pi-boss-kill-log_2026-12-06_2341.csv');
-  assert.ok(f.text.startsWith('﻿Killed at;Channel;Boss;How we know;Back at\r\n'));
+  assert.ok(f.text.startsWith('\uFEFFKilled at;Map;Channel;Boss;How we know;Back at\r\n'));
   assert.equal(P.exportCsv(s, 'timers', now, 'en-US').name, 'pi-boss-timers_2026-12-06_2341.csv');
+});
+
+// ---------------------------------------------------------------- Sommerinsel (second map)
+
+const ISLE = 'plechi_summer2018';
+
+test('maps: Sand des Leidens and Sommerinsel, each with its three bosses', () => {
+  assert.deepEqual(P.MAPS.map(m => m.key), [MAP, ISLE]);
+  assert.deepEqual(P.mapByKey(ISLE).bosses.map(b => b.vnum), [4463, 987, 4476]);
+  assert.equal(P.mapOf(ISLE + '#c3').name, 'Sommerinsel');
+  assert.equal(P.mapOf(MAP).name, 'Sand des Leidens');
+  assert.equal(P.mapOf('plechi_summer2019_dungeon'), null);
+  assert.ok(P.isBossMap(ISLE));
+  assert.equal(new Set(P.VNUMS).size, 6, 'no vnum on two maps');
+});
+
+test('watch.js reads the same maps and vnums as timers.js', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../extension/watch.js'), 'utf8');
+  const block = /const MAPS = \{([\s\S]*?)\};/.exec(src)[1];
+  const got = {};
+  for (const [, k, v] of block.matchAll(/(\w+): \[([\d, ]+)\]/g)) got[k] = v.split(',').map(Number);
+  const want = Object.fromEntries(P.MAPS.map(m => [m.key, m.bosses.map(b => b.vnum)]));
+  assert.deepEqual(got, want);
+});
+
+test('island: a boss seen dying starts its timer, the desert bosses are never missed there', () => {
+  const s = P.emptyState();
+  // the desert bosses have spots + seen distances that would match where the player stands on the island
+  s.spots[4136] = { x: 100, y: 100 }; s.seenDist[4136] = 40;
+  const tr = P.createTracker();
+  const o = b => obs({ map: ISLE + '#c2', ch: 2, bosses: b });
+  tr.observe(s, o([boss(987)]), T0);
+  tr.observe(s, o([boss(987)]), T0 + 2000);
+  assert.equal(P.cellView(s, 2, 987, T0 + 2000).kind, 'up');
+  tr.observe(s, o([boss(987, { hp: 0, dead: true })]), T0 + 3000);
+  const v = P.cellView(s, 2, 987, T0 + 4000);
+  assert.equal(v.kind, 'count');
+  assert.equal(v.src, 'auto');
+  for (let t = T0 + 5000; t < T0 + 20000; t += 1000) tr.observe(s, o([]), t);
+  assert.equal(P.cellView(s, 2, 4136, T0 + 20000).kind, 'unknown', 'a desert boss is not looked for on the island');
+  // a desert boss in the island's entity list (can't happen, but) is ignored
+  tr.observe(s, o([boss(4137, { hp: 0, dead: true })]), T0 + 21000);
+  assert.equal(P.cellView(s, 2, 4137, T0 + 22000).kind, 'unknown');
+});
+
+test('travelling to the other map is no channel hop; a hop on the island is', () => {
+  const s = P.emptyState(), tr = P.createTracker();
+  tr.observe(s, obs({ ch: 1 }), T0);
+  tr.observe(s, obs({ map: ISLE, ch: 3 }), T0 + 60_000);
+  assert.equal(tr.hopLeft(s, T0 + 61_000), 0);
+  tr.observe(s, obs({ map: ISLE + '#c4', ch: 4 }), T0 + 70_000);
+  assert.equal(tr.hopLeft(s, T0 + 70_000), 20);
+});
+
+test('reset all of one map leaves the other map\'s timers', () => {
+  const s = P.emptyState();
+  P.kill(s, 1, 4136, T0, 'auto');
+  P.kill(s, 1, 4463, T0, 'auto');
+  assert.ok(P.resetAll(s, ISLE));
+  assert.equal(P.cellView(s, 1, 4463, T0).kind, 'unknown');
+  assert.equal(P.cellView(s, 1, 4136, T0).kind, 'count');
+  assert.ok(!P.resetAll(s, ISLE), 'nothing left there');
+  assert.ok(P.resetAll(s));
+  assert.equal(P.cellView(s, 1, 4136, T0).kind, 'unknown');
+});
+
+test('a state saved before Sommerinsel keeps its desert timers', () => {
+  const old = { v: 1, cells: { '2:4137': { st: 'down', at: T0, src: 'auto' } }, spots: { 4137: { x: 1, y: 2 } }, seenDist: {}, log: [], settings: { respawnS: 600, hopS: 20, missCheck: true } };
+  const s = P.normalize(JSON.parse(JSON.stringify(old)));
+  assert.equal(P.cellView(s, 2, 4137, T0 + 60_000).text, '9:00');
+  assert.equal(P.cellView(s, 2, 987, T0).kind, 'unknown');
 });
